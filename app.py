@@ -11,7 +11,7 @@ import streamlit.components.v1 as components
 # ==========================================
 st.set_page_config(
     page_title="ICU Blood Gas Forecast | CDSS",
-    page_icon="🫁",
+    page_icon="nex_logo.png",
     layout="wide",
     initial_sidebar_state="collapsed"
 )
