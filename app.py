@@ -1704,7 +1704,6 @@ pf_val = derived_metrics.get("pf_ratio")
 aa_val = derived_metrics.get("aa_gradient")
 si_val = derived_metrics.get("shock_index")
 
-# Local Clinical Fallback Summaries (used if GEMINI_API_KEY is not configured yet)
 if ph_24h < 7.35:
     if paco2_24h > 45 and hco3_val < 22:
         acid_base_msg = f"Mixed respiratory and metabolic acidosis projected at 24h (pH {ph_24h}, PaCO₂ {paco2_24h} mmHg, HCO₃⁻ {hco3_val} mmol/L)."
@@ -1755,7 +1754,7 @@ shap_vent_msg = (
     f"ANFIS surface estimates steady oxygenation around {est_surface_pao2} mmHg."
 )
 
-is_clinical_alert = (
+is_clinical_alert = bool(
     len(critical_sampling_hours) > 0
     or (pf_val is not None and pf_val < 200)
     or (si_val is not None and si_val > 0.9)
@@ -1858,7 +1857,7 @@ CLINICAL COMMUNICATION RULES:
         return f"Gemini connection note: {str(e)[:120]}. Fallback summary: {live_briefing}"
 
 
-# Hidden Streamlit Input Bridge (receives clinician messages from frosted-glass bubble)
+# Hidden Streamlit Input Bridge
 bridge_raw = st.text_input(
     "nex_bridge_signal",
     key="nex_bridge_input",
@@ -1888,15 +1887,15 @@ if bridge_raw:
 
 telemetry_payload = {
     "patient_id": detected_pid,
-    "is_alert": is_clinical_alert,
-    "gemini_ready": GEMINI_READY,
+    "is_alert": bool(is_clinical_alert),
+    "gemini_ready": bool(GEMINI_READY),
     "briefing": live_briefing,
     "chat_history": patient_chat_history,
-    "auto_open": nex_just_replied,
+    "auto_open": bool(nex_just_replied),
 }
-telemetry_json = json.dumps(telemetry_payload)
+telemetry_json = json.dumps(telemetry_payload).replace("</", "<\\/")
 
-floating_orb_script = """
+floating_orb_script = r"""
 <script>
 (function() {
     const parentWin = window.parent;
@@ -2280,7 +2279,6 @@ floating_orb_script = """
         const cleanQ = String(questionText || '').trim();
         if (!cleanQ) return;
 
-        // Papar mesej doktor + animasi menaip serta-merta
         const userDiv = parentDoc.createElement('div');
         userDiv.className = 'nex-msg user';
         userDiv.innerHTML = formatSafeHtml(cleanQ);
@@ -2292,7 +2290,6 @@ floating_orb_script = """
         bubbleContent.appendChild(typingDiv);
         bubbleContent.scrollTop = bubbleContent.scrollHeight;
 
-        // Hantar ke Streamlit Python backend melalui hidden input bridge
         const stInput = parentDoc.querySelector('input[aria-label="nex_bridge_signal"]');
         if (stInput) {
             const nativeSetter = Object.getOwnPropertyDescriptor(parentWin.HTMLInputElement.prototype, 'value').set;
@@ -2428,4 +2425,4 @@ floating_orb_script = """
 })();
 </script>
 """.replace("__TELEMETRY__", telemetry_json).replace("__BUBBLE_GLASS__", BUBBLE_GLASS_BG).replace("__BUBBLE_INK__", INK).replace("__BUBBLE_BORDER__", BUBBLE_GLASS_BORDER).replace("__BUBBLE_SHADOW__", BUBBLE_GLASS_SHADOW).replace("__BUBBLE_MUTED__", MUTED).replace("__CHIP_GLASS__", CHIP_GLASS_BG).replace("__USER_BG__", USER_MSG_BG).replace("__AI_BG__", AI_MSG_BG).replace("__ACCENT__", ACCENT_VAR).replace("__CRIT__", C_CRIT).replace("__OK__", C_OK)
-components.html(floating_orb_script, height=0)
+components.html(floating_orb_script, height=1)
