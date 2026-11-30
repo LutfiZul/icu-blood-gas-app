@@ -11,20 +11,19 @@ import streamlit as st
 import streamlit.components.v1 as components
 import torch
 import torch.nn as nn
-
 # ------------------------------------------------------------------
-# 1. PAGE SETUP & THEME
+# 1. PAGE SETUP & ADAPTIVE CLINICAL THEME
 # ------------------------------------------------------------------
 st.set_page_config(
     page_title="CDSS - ICU Blood Gas Predictor",
     page_icon="🩺",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",  # Auto-sorok sidebar di phone/tablet, buka di desktop
 )
 
 KPA_TO_MMHG = 7.50062
 
-# Palette
+# Palette (Clinical Light)
 INK = "#17233A"
 MUTED = "#5B6779"
 RULE = "#D9DFE6"
@@ -40,7 +39,7 @@ PLOT_FONT = dict(family="IBM Plex Sans, sans-serif", color=INK, size=12)
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
 
     :root {
         --bg: #F4F6F8;
@@ -49,52 +48,117 @@ st.markdown(
         --muted: #5B6779;
         --rule: #D9DFE6;
         --accent: #0B6E6E;
+        --accent-soft: #E6F2F2;
         --ok: #1F7A4D;
         --ok-bg: #EDF6F0;
         --warn: #B54708;
         --crit: #B42318;
         --crit-bg: #FDF0EE;
+        --shadow-sm: 0 1px 3px rgba(23, 35, 58, 0.05), 0 1px 2px rgba(23, 35, 58, 0.03);
+        --shadow-md: 0 4px 12px rgba(23, 35, 58, 0.06);
     }
 
     html, body, [class*="css"], .stApp {
         font-family: 'IBM Plex Sans', sans-serif;
         color: var(--ink);
+        -webkit-font-smoothing: antialiased;
     }
     .stApp { background: var(--bg); }
     .main .block-container {
-        max-width: 1280px;
-        padding: 2.2rem 2.5rem 6rem 2.5rem;
+        max-width: 1320px;
+        padding: 2rem 2.5rem 6rem 2.5rem;
     }
     #MainMenu, footer { visibility: hidden; }
 
-    /* Page title */
-    .app-title { margin: 0 0 22px 0; padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
-    .app-title h1 { font-size: 24px; font-weight: 600; margin: 0; padding: 0; letter-spacing: -0.2px; }
-    .app-title p { font-size: 13px; color: var(--muted); margin: 6px 0 0 0; }
+    /* Page title + Viewport Pill */
+    .app-title {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin: 0 0 22px 0;
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--rule);
+    }
+    .app-title h1 {
+        font-size: clamp(20px, 2.2vw, 25px);
+        font-weight: 700;
+        margin: 0;
+        padding: 0;
+        letter-spacing: -0.3px;
+        color: var(--ink);
+    }
+    .app-title p {
+        font-size: 13px;
+        color: var(--muted);
+        margin: 5px 0 0 0;
+    }
+    .device-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--surface);
+        border: 1px solid var(--rule);
+        border-radius: 999px;
+        padding: 5px 12px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted);
+        box-shadow: var(--shadow-sm);
+        white-space: nowrap;
+    }
+    .device-pill .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+    }
 
     /* Section headings */
     .section-header {
-        font-size: 17px; font-weight: 600; margin: 34px 0 14px 0;
-        padding-bottom: 8px; border-bottom: 1px solid var(--rule);
+        font-size: 16px;
+        font-weight: 600;
+        margin: 32px 0 14px 0;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--rule);
+        color: var(--ink);
+        letter-spacing: -0.1px;
     }
-    .panel-title { font-size: 14px; font-weight: 600; margin: 0 0 6px 0; }
+    .panel-title { font-size: 14px; font-weight: 600; margin: 0 0 8px 0; color: var(--ink); }
     .note { font-size: 12.5px; line-height: 1.55; color: var(--muted); margin: 8px 0 0 0; }
     .note strong { color: var(--ink); font-weight: 600; }
 
     /* Patient bar */
     .patient-bar {
-        display: flex; flex-wrap: wrap; background: var(--surface);
-        border: 1px solid var(--rule); border-radius: 6px; margin-bottom: 18px;
+        display: flex;
+        flex-wrap: wrap;
+        background: var(--surface);
+        border: 1px solid var(--rule);
+        border-radius: 8px;
+        margin-bottom: 18px;
+        box-shadow: var(--shadow-sm);
+        overflow: hidden;
     }
-    .patient-bar .item { padding: 10px 20px; border-right: 1px solid var(--rule); flex: 1 1 120px; }
+    .patient-bar .item {
+        padding: 11px 18px;
+        border-right: 1px solid var(--rule);
+        flex: 1 1 130px;
+    }
     .patient-bar .item:last-child { border-right: none; }
-    .patient-bar .k { font-size: 12px; color: var(--muted); }
-    .patient-bar .v { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .patient-bar .k { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+    .patient-bar .v { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
 
     /* Sampling decision */
-    .decision { border-left: 4px solid; border-radius: 4px; padding: 14px 18px; margin-bottom: 18px; }
-    .decision .t { font-size: 16px; font-weight: 600; }
-    .decision .d { font-size: 13px; color: var(--muted); margin-top: 3px; }
+    .decision {
+        border-left: 4px solid;
+        border-radius: 6px;
+        padding: 14px 18px;
+        margin-bottom: 18px;
+        box-shadow: var(--shadow-sm);
+    }
+    .decision .t { font-size: 15.5px; font-weight: 600; }
+    .decision .d { font-size: 13px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
     .decision.ok { border-color: var(--ok); background: var(--ok-bg); }
     .decision.ok .t { color: var(--ok); }
     .decision.alert { border-color: var(--crit); background: var(--crit-bg); }
@@ -102,40 +166,171 @@ st.markdown(
 
     /* Readout strips */
     .readouts {
-        display: grid; background: var(--surface);
-        border: 1px solid var(--rule); border-radius: 6px; margin-bottom: 14px;
+        display: grid;
+        background: var(--surface);
+        border: 1px solid var(--rule);
+        border-radius: 8px;
+        margin-bottom: 14px;
+        box-shadow: var(--shadow-sm);
+        overflow: hidden;
     }
     .readouts.c3 { grid-template-columns: repeat(3, 1fr); }
     .readouts.c5 { grid-template-columns: repeat(5, 1fr); }
-    .cell { padding: 16px 20px; border-right: 1px solid var(--rule); }
+    .cell {
+        padding: 16px 20px;
+        border-right: 1px solid var(--rule);
+        transition: background 0.15s ease;
+    }
+    .cell:hover { background: #FAFBFD; }
     .cell:last-child { border-right: none; }
-    .cell-label { font-size: 13px; color: var(--muted); }
-    .cell-value { font-size: 32px; font-weight: 500; line-height: 1.15; margin: 4px 0 2px 0; font-variant-numeric: tabular-nums; }
-    .cell-unit { font-size: 14px; color: var(--muted); font-weight: 400; }
-    .cell-foot { font-size: 12.5px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
-    .readouts.c5 .cell { padding: 12px 16px; }
-    .readouts.c5 .cell-value { font-size: 21px; }
+    .cell-label { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+    .cell-value {
+        font-size: clamp(24px, 2.4vw, 32px);
+        font-weight: 600;
+        line-height: 1.15;
+        margin: 5px 0 3px 0;
+        font-variant-numeric: tabular-nums;
+    }
+    .cell-unit { font-size: 13.5px; color: var(--muted); font-weight: 400; }
+    .cell-foot {
+        font-size: 12px;
+        color: var(--muted);
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 4px;
+    }
+    .readouts.c5 .cell { padding: 13px 16px; }
+    .readouts.c5 .cell-value { font-size: clamp(18px, 1.8vw, 21px); }
     .good { color: var(--ok); font-weight: 600; }
     .bad { color: var(--crit); font-weight: 600; }
-    @media (max-width: 900px) {
-        .readouts.c3, .readouts.c5 { grid-template-columns: 1fr 1fr; }
-        .cell { border-bottom: 1px solid var(--rule); }
-    }
 
     /* Sidebar */
-    section[data-testid="stSidebar"] { background: var(--surface); border-right: 1px solid var(--rule); }
-    .side-h { font-size: 14px; font-weight: 600; margin: 20px 0 8px 0; color: var(--ink); }
-    .side-note { font-size: 12.5px; padding: 9px 12px; border-radius: 4px; margin-top: 10px; border-left: 3px solid; line-height: 1.45; }
+    section[data-testid="stSidebar"] {
+        background: var(--surface);
+        border-right: 1px solid var(--rule);
+    }
+    .side-h {
+        font-size: 13.5px;
+        font-weight: 600;
+        margin: 20px 0 8px 0;
+        color: var(--ink);
+        padding-bottom: 4px;
+        border-bottom: 1px solid #EEF1F5;
+    }
+    .side-note {
+        font-size: 12.5px;
+        padding: 9px 12px;
+        border-radius: 6px;
+        margin-top: 10px;
+        border-left: 3px solid;
+        line-height: 1.45;
+    }
     .side-note.ok { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
     .side-note.err { background: var(--crit-bg); border-color: var(--crit); color: var(--crit); }
     .side-note.info { background: #EEF3F8; border-color: #1D4E89; color: #1D4E89; }
 
     /* Table */
-    [data-testid="stTable"] table { border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); font-size: 13.5px; }
-    [data-testid="stTable"] thead th { background: #EEF1F5; color: var(--ink); font-weight: 600; border-bottom: 1px solid var(--rule); }
-    [data-testid="stTable"] td, [data-testid="stTable"] th { padding: 10px 14px; border-color: var(--rule); font-variant-numeric: tabular-nums; }
+    [data-testid="stTable"] { overflow-x: auto; }
+    [data-testid="stTable"] table {
+        border: 1px solid var(--rule);
+        border-radius: 8px;
+        background: var(--surface);
+        font-size: 13.5px;
+        box-shadow: var(--shadow-sm);
+    }
+    [data-testid="stTable"] thead th {
+        background: #EEF1F5;
+        color: var(--ink);
+        font-weight: 600;
+        border-bottom: 1px solid var(--rule);
+        white-space: nowrap;
+    }
+    [data-testid="stTable"] td, [data-testid="stTable"] th {
+        padding: 10px 14px;
+        border-color: var(--rule);
+        font-variant-numeric: tabular-nums;
+    }
 
-    .footer { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 40px; padding-top: 14px; border-top: 1px solid var(--rule); }
+    .footer {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.6;
+        margin-top: 40px;
+        padding-top: 14px;
+        border-top: 1px solid var(--rule);
+    }
+
+    /* =========================================================
+       RESPONSIVE BREAKPOINTS: PHONE / TABLET / DESKTOP
+       ========================================================= */
+
+    /* 📱 PHONE (< 768px) */
+    @media (max-width: 767px) {
+        .main .block-container {
+            padding: 1.1rem 1rem 5.5rem 1rem !important;
+        }
+        .readouts.c3 {
+            grid-template-columns: 1fr !important;
+        }
+        .readouts.c5 {
+            grid-template-columns: repeat(2, 1fr) !important;
+        }
+        .readouts.c5 .cell:last-child {
+            grid-column: span 2;
+            border-right: none;
+        }
+        .cell {
+            border-right: none !important;
+            border-bottom: 1px solid var(--rule);
+            padding: 13px 15px;
+        }
+        .readouts.c5 .cell:nth-child(odd):not(:last-child) {
+            border-right: 1px solid var(--rule) !important;
+        }
+        .cell:last-child { border-bottom: none; }
+        .patient-bar .item {
+            flex: 1 1 45%;
+            border-bottom: 1px solid var(--rule);
+            padding: 9px 14px;
+        }
+        /* Paksa kolum graf Streamlit bertindan penuh pada phone */
+        div[data-testid="stHorizontalBlock"] {
+            flex-direction: column !important;
+            gap: 1rem !important;
+        }
+        div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+            width: 100% !important;
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
+        }
+    }
+
+    /* 📟 TABLET (768px - 1199px) */
+    @media (min-width: 768px) and (max-width: 1199px) {
+        .main .block-container {
+            padding: 1.6rem 1.8rem 5.5rem 1.8rem !important;
+        }
+        .readouts.c3 {
+            grid-template-columns: repeat(3, 1fr);
+        }
+        .readouts.c5 {
+            grid-template-columns: repeat(3, 1fr);
+        }
+        .readouts.c5 .cell {
+            border-bottom: 1px solid var(--rule);
+        }
+        div[data-testid="stHorizontalBlock"] {
+            flex-direction: column !important;
+            gap: 1.2rem !important;
+        }
+        div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+            width: 100% !important;
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
+        }
+    }
     </style>
 """,
     unsafe_allow_html=True,
@@ -165,13 +360,18 @@ def show_upload_loading(message="Processing..."):
 st.markdown(
     """
     <div class="app-title">
-        <h1>ICU blood gas forecast</h1>
-        <p>Fecal peritonitis ABG forecasting framework, 2017 cohort. Faculty of Electrical Engineering, UiTM Pasir Gudang.</p>
+        <div>
+            <h1>ICU blood gas forecast</h1>
+            <p>Fecal peritonitis ABG forecasting framework, 2017 cohort. Faculty of Electrical Engineering, UiTM Pasir Gudang.</p>
+        </div>
+        <div id="liveDevicePill" class="device-pill">
+            <span class="dot"></span>
+            <span id="liveDeviceText">Detecting screen...</span>
+        </div>
     </div>
 """,
     unsafe_allow_html=True,
 )
-
 
 # ------------------------------------------------------------------
 # 2. MODEL PIPELINE (BiLSTM-ATTENTION)
