@@ -26,10 +26,10 @@ import streamlit as st
 if "dark_mode" not in st.session_state:
     st.session_state.dark_mode = True
 
-# 2. Tentukan ikon berdasarkan mod semasa (Bulan untuk Dark, Lampu untuk Light)
+# 2. Tentukan ikon berdasarkan mod semasa
 theme_icon = "🌙" if st.session_state.dark_mode else "💡"
 
-# 3. Butang tunggal dengan key khas supaya boleh digayakan di penjuru atas kanan
+# 3. Butang tunggal di penjuru atas kanan
 if st.button(theme_icon, key="theme_toggle_btn", help="Tukar Dark / Light Mode"):
     st.session_state.dark_mode = not st.session_state.dark_mode
     st.rerun()
@@ -37,34 +37,56 @@ if st.button(theme_icon, key="theme_toggle_btn", help="Tukar Dark / Light Mode")
 # 4. Skema warna dinamik
 if st.session_state.dark_mode:
     bg_color = "#0B1120"
+    header_bg = "#0B1120"
     sidebar_bg = "#0F172A"
     card_bg = "#131C31"
     border_color = "#1E293B"
     text_color = "#F8FAFC"
+    subtext_color = "#94A3B8"
     btn_bg = "#1E293B"
     plotly_template = "plotly_dark"
 else:
     bg_color = "#F1F5F9"
+    header_bg = "#F1F5F9"
     sidebar_bg = "#FFFFFF"
     card_bg = "#FFFFFF"
     border_color = "#CBD5E1"
     text_color = "#0F172A"
+    subtext_color = "#475569"
     btn_bg = "#FFFFFF"
     plotly_template = "plotly_white"
 
-# 5. CSS: Posisikan butang bulat di penjuru atas kanan + tukar tema keseluruhan
+# 5. CSS Kuat (!important pada semua container Streamlit)
 st.markdown(f"""
 <style>
-    /* Posisi terapung di penjuru atas kanan skrin (bawah bar header Streamlit) */
+    /* Paksa latar belakang keseluruhan skrin & header */
+    html, body, .stApp,
+    [data-testid="stAppViewContainer"],
+    [data-testid="stMain"],
+    [data-testid="stMainBlockContainer"] {{
+        background-color: {bg_color} !important;
+        color: {text_color} !important;
+    }}
+
+    header[data-testid="stHeader"] {{
+        background-color: {header_bg} !important;
+    }}
+
+    section[data-testid="stSidebar"],
+    section[data-testid="stSidebar"] > div {{
+        background-color: {sidebar_bg} !important;
+        border-right: 1px solid {border_color} !important;
+    }}
+
+    /* Posisi butang bulat di penjuru atas kanan */
     div.st-key-theme_toggle_btn {{
         position: fixed !important;
-        top: 58px !important;
+        top: 56px !important;
         right: 16px !important;
         z-index: 999999 !important;
         width: auto !important;
     }}
 
-    /* Bentuk butang bulat kecil & kemas */
     div.st-key-theme_toggle_btn button {{
         width: 42px !important;
         height: 42px !important;
@@ -73,43 +95,29 @@ st.markdown(f"""
         border-radius: 50% !important;
         background-color: {btn_bg} !important;
         border: 1.5px solid {border_color} !important;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25) !important;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3) !important;
         font-size: 20px !important;
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;
-        transition: transform 0.2s ease, background-color 0.3s ease !important;
     }}
 
-    div.st-key-theme_toggle_btn button:hover {{
-        transform: scale(1.1);
-        border-color: #38BDF8 !important;
-    }}
-
-    /* Warna latar belakang utama & sidebar */
-    .stApp {{
-        background-color: {bg_color};
-        color: {text_color};
-        transition: background-color 0.3s ease, color 0.3s ease;
-    }}
-    section[data-testid="stSidebar"] {{
-        background-color: {sidebar_bg};
-        border-right: 1px solid {border_color};
-    }}
-    
-    /* Warna teks & kad metrik */
-    h1, h2, h3, h4, p, span, label {{
+    /* Warna teks standard */
+    h1, h2, h3, h4, h5, h6, p, label, li,
+    [data-testid="stMarkdownContainer"] p,
+    [data-testid="stMarkdownContainer"] span {{
         color: {text_color} !important;
     }}
-    div[data-testid="stMetric"], .custom-card {{
+
+    /* Kad Metrik & Kotak Custom */
+    div[data-testid="stMetric"], .custom-card, .metric-card {{
         background-color: {card_bg} !important;
         border: 1px solid {border_color} !important;
-        border-radius: 12px;
-        padding: 14px;
+        border-radius: 12px !important;
+        padding: 14px !important;
     }}
 </style>
 """, unsafe_allow_html=True)
-
 
 KPA_TO_MMHG = 7.50062
 
