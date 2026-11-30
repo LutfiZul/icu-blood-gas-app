@@ -1550,7 +1550,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 # ------------------------------------------------------------------
-# 16. VIEWPORT DETECTOR & NEX VOICE BRIEFING BUTTON
+# 16. VIEWPORT DETECTOR & NEX VOICE BRIEFING BUTTON (CENTERED)
 # ------------------------------------------------------------------
 telemetry_payload = {
     "patient_id": str(patient_record.get("patient_id") or "Active Patient"),
@@ -1607,39 +1607,75 @@ floating_orb_script = """
     }
     style.innerHTML = `
         #nex-floating-root {
-            position: fixed !important; bottom: 20px !important; right: 24px !important;
-            z-index: 9999999 !important; display: flex !important; flex-direction: column !important;
-            align-items: flex-end !important; gap: 10px !important; pointer-events: none !important;
+            position: fixed !important;
+            bottom: 20px !important;
+            left: 50% !important;
+            right: auto !important;
+            transform: translateX(-50%) !important;
+            z-index: 9999999 !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            gap: 10px !important;
+            pointer-events: none !important;
             font-family: 'IBM Plex Sans', sans-serif !important;
         }
         .nex-bubble {
-            pointer-events: auto !important; display: none; max-width: 340px; width: 88vw;
-            background: #FFFFFF; color: #17233A; border: 1px solid #D9DFE6; border-radius: 8px;
-            padding: 12px 14px; font-size: 13px; line-height: 1.5; text-align: left;
+            pointer-events: auto !important;
+            display: none;
+            max-width: 360px;
+            width: 88vw;
+            background: #FFFFFF;
+            color: #17233A;
+            border: 1px solid #D9DFE6;
+            border-radius: 8px;
+            padding: 12px 14px;
+            font-size: 13px;
+            line-height: 1.5;
+            text-align: center;
             box-shadow: 0 6px 20px rgba(23, 35, 58, 0.14);
         }
         .nex-bubble .nex-head {
-            display: flex; justify-content: space-between; align-items: center;
-            font-weight: 600; font-size: 12px; color: #5B6779; margin-bottom: 4px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: 600;
+            font-size: 12px;
+            color: #5B6779;
+            margin-bottom: 4px;
         }
         .nex-btn {
-            pointer-events: auto !important; display: inline-flex; align-items: center; gap: 8px;
-            background: #17233A; color: #FFFFFF; border: none; border-radius: 999px;
-            padding: 10px 16px; font-size: 13px; font-weight: 500; cursor: pointer;
-            font-family: inherit; box-shadow: 0 3px 10px rgba(23, 35, 58, 0.25);
+            pointer-events: auto !important;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            background: #17233A;
+            color: #FFFFFF;
+            border: none;
+            border-radius: 999px;
+            padding: 10px 18px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            font-family: inherit;
+            box-shadow: 0 3px 12px rgba(23, 35, 58, 0.25);
             transition: background 0.15s ease, transform 0.15s ease;
         }
         .nex-btn:hover { background: #0B6E6E; transform: translateY(-1px); }
         .nex-btn:focus-visible { outline: 2px solid #0B6E6E; outline-offset: 2px; }
 
-        /* Compact button on Phone */
+        /* Kekalkan di tengah bawah pada Phone juga */
         body.mode-phone #nex-floating-root {
             bottom: 14px !important;
-            right: 14px !important;
+            left: 50% !important;
+            right: auto !important;
+            transform: translateX(-50%) !important;
+            align-items: center !important;
         }
         body.mode-phone .nex-btn {
-            padding: 9px 13px;
-            font-size: 12px;
+            padding: 9px 15px;
+            font-size: 12.5px;
         }
     `;
 
