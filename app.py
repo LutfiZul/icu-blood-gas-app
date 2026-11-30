@@ -56,6 +56,7 @@ if IS_DARK:
     WARN_VAR = "#FB923C"
     BTN_BG_VAR = "#1E293B"
     BUBBLE_BG_VAR = "#131C31"
+    CHIP_BG_VAR = "#1E293B"
 else:
     BG_VAR = "#F4F6F8"
     SURFACE_VAR = "#FFFFFF"
@@ -78,6 +79,7 @@ else:
     WARN_VAR = "#B54708"
     BTN_BG_VAR = "#FFFFFF"
     BUBBLE_BG_VAR = "#FFFFFF"
+    CHIP_BG_VAR = "#F1F5F9"
 
 PLOT_FONT = dict(family="IBM Plex Sans, sans-serif", color=INK, size=12)
 
@@ -694,27 +696,26 @@ def extract_patient_record(df, mapping, target_pid=None):
     if len(df) == 0:
         return record, conversion_notes
 
-    row = df.iloc[0]
+    matched_rows = df.iloc[[0]]
     if target_pid and "patient_id" in mapping:
         pid_col = mapping["patient_id"]
         clean_target = str(target_pid).strip().lower()
         pid_series = df[pid_col].astype(str).str.strip().str.lower()
 
-        matched_rows = df[pid_series == clean_target]
-
-        if len(matched_rows) == 0:
+        found = df[pid_series == clean_target]
+        if len(found) == 0:
             target_num = extract_trailing_number(clean_target)
             if target_num is not None:
-                matched_rows = df[
+                found = df[
                     pid_series.apply(lambda x: extract_trailing_number(x) == target_num)
                 ]
-        if len(matched_rows) > 0:
-            # Backfill supaya jika baris pertama pesakit ada sel kosong (NaN), ia ambil nilai sah pesakit itu sendiri
-            row = matched_rows.bfill().iloc[0]
+        if len(found) > 0:
+            matched_rows = found
 
     for field, col in mapping.items():
         try:
-            val = row[col]
+            non_null = matched_rows[col].dropna()
+            val = non_null.iloc[0] if len(non_null) > 0 else matched_rows[col].iloc[0]
             if field in ["patient_id", "gender"]:
                 record[field] = str(val).strip() if pd.notna(val) else None
             else:
@@ -1636,17 +1637,154 @@ st.markdown(
 )
 
 # ------------------------------------------------------------------
-# 16. VIEWPORT DETECTOR & MORPHING NEX VOICE BUTTON
+# 16. NEX LIVING CLINICAL AI ASSISTANT (ZERO-API REASONING ENGINE)
 # ------------------------------------------------------------------
+ph_24h = ph_trajectory[-1]
+pao2_24h = pao2_trajectory[-1]
+paco2_24h = paco2_trajectory[-1]
+hco3_val = derived_metrics.get("hco3_0", hco3_0)
+pf_val = derived_metrics.get("pf_ratio")
+aa_val = derived_metrics.get("aa_gradient")
+si_val = derived_metrics.get("shock_index")
+
+# 1. Acid-Base Clinical Reasoning
+if ph_24h < 7.35:
+    if paco2_24h > 45 and hco3_val < 22:
+        acid_base_msg = (
+            f"Mixed respiratory and metabolic acidosis projected at 24h (pH {ph_24h}, "
+            f"PaCO₂ {paco2_24h} mmHg, HCO₃⁻ {hco3_val} mmol/L). Evaluate alveolar ventilation and sepsis perfusion."
+        )
+    elif paco2_24h > 45:
+        acid_base_msg = (
+            f"Respiratory acidosis projected at 24h (pH {ph_24h} with hypercapnia PaCO₂ {paco2_24h} mmHg). "
+            f"Consider minute ventilation review (current RR {rr} bpm)."
+        )
+    elif hco3_val < 22:
+        acid_base_msg = (
+            f"Metabolic acidosis pattern (pH {ph_24h} with low HCO₃⁻ {hco3_val} mmol/L), "
+            f"consistent with fecal peritonitis sepsis physiology. Monitor lactate and fluid balance."
+        )
+    else:
+        acid_base_msg = f"Mild acidemia projected (pH {ph_24h}, PaCO₂ {paco2_24h} mmHg). Continue serial trend review."
+elif ph_24h > 7.45:
+    if paco2_24h < 35:
+        acid_base_msg = (
+            f"Respiratory alkalosis projected (pH {ph_24h} with hypocapnia PaCO₂ {paco2_24h} mmHg). "
+            f"Assess for hyperventilation, pain, or ventilator over-assistance."
+        )
+    elif hco3_val > 26:
+        acid_base_msg = f"Metabolic alkalosis pattern (pH {ph_24h}, HCO₃⁻ {hco3_val} mmol/L)."
+    else:
+        acid_base_msg = f"Mild alkalemia projected (pH {ph_24h})."
+else:
+    if paco2_24h > 45 or paco2_24h < 35 or hco3_val < 22 or hco3_val > 26:
+        acid_base_msg = (
+            f"Compensated acid-base state (pH {ph_24h} within 7.35–7.45, PaCO₂ {paco2_24h} mmHg, HCO₃⁻ {hco3_val} mmol/L)."
+        )
+    else:
+        acid_base_msg = (
+            f"Normal acid-base homeostasis projected over 24h (pH {ph_24h}, PaCO₂ {paco2_24h} mmHg, HCO₃⁻ {hco3_val} mmol/L)."
+        )
+
+# 2. Oxygenation & Berlin ARDS Assessment
+if pf_val is not None:
+    if pf_val < 100:
+        oxy_class = f"Severe oxygenation impairment (P/F ratio {pf_val} mmHg, Berlin severe hypoxemia <100)."
+    elif pf_val < 200:
+        oxy_class = f"Moderate oxygenation impairment (P/F ratio {pf_val} mmHg, moderate ARDS range 100–200)."
+    elif pf_val < 300:
+        oxy_class = f"Mild oxygenation impairment (P/F ratio {pf_val} mmHg, mild range 200–300)."
+    else:
+        oxy_class = f"Preserved oxygen transfer (P/F ratio {pf_val} mmHg, normal >300)."
+else:
+    oxy_class = f"Baseline PaO₂ is {pao2_0} mmHg on FiO₂ {fio2}%."
+
+aa_note = f" A-a gradient is {aa_val} mmHg." if aa_val is not None else ""
+oxygenation_msg = (
+    f"{oxy_class}{aa_note} BiLSTM projects 24h PaO₂ at {pao2_24h} mmHg "
+    f"(vs SOPAVent mechanistic baseline {sopavent_trajectory[-1]} mmHg)."
+)
+
+# 3. Hemodynamics & Shock Index
+if si_val is not None:
+    if si_val > 0.9:
+        hemo_msg = f"Elevated Shock Index ({si_val}; normal 0.5–0.7), signaling potential occult shock—correlate with MAP and vasopressors."
+    elif si_val > 0.7:
+        hemo_msg = f"Borderline Shock Index ({si_val}; normal 0.5–0.7). Maintain close hemodynamic surveillance."
+    else:
+        hemo_msg = f"Stable Shock Index ({si_val}, within 0.5–0.7 normal range) with HR {hr} bpm and SpO₂ {spo2}%."
+else:
+    hemo_msg = f"Current HR {hr} bpm, SpO₂ {spo2}%. Systolic BP not present in active row to compute Shock Index."
+
+# 4. Sampling Rationale
+if len(critical_sampling_hours) > 0:
+    first_h = critical_sampling_hours[0]
+    idx_h = hours.index(first_h)
+    reasons = []
+    if pao2_trajectory[idx_h] < 70:
+        reasons.append(f"PaO₂ drops to {pao2_trajectory[idx_h]} mmHg (<70)")
+    if ph_trajectory[idx_h] < 7.30 or ph_trajectory[idx_h] > 7.50:
+        reasons.append(f"pH reaches {ph_trajectory[idx_h]} (outside 7.30–7.50)")
+    if paco2_trajectory[idx_h] < 30 or paco2_trajectory[idx_h] > 50:
+        reasons.append(f"PaCO₂ shifts to {paco2_trajectory[idx_h]} mmHg (outside 30–50)")
+    reason_str = "; ".join(reasons) if reasons else "threshold boundary crossing"
+    sampling_msg = (
+        f"Targeted ABG draw advised at Hour {', '.join(map(str, critical_sampling_hours))}. "
+        f"First breach at Hour {first_h}: {reason_str}. Non-critical checkpoints can be skipped."
+    )
+else:
+    sampling_msg = (
+        "All 3-hourly checkpoints stay within clinical guardrails (PaO₂ ≥70 mmHg, pH 7.30–7.50, PaCO₂ 30–50 mmHg). "
+        "Routine arterial draws can be safely deferred, reducing blood draw burden by up to 75%."
+    )
+
+# 5. SHAP & Ventilator Insight
+shap_vent_msg = (
+    f"Top SHAP driver is {top_feature} (impact {top_val}). At FiO₂ {fio2}% and RR {rr} bpm, "
+    f"the ANFIS fuzzy surface estimates steady oxygenation around {est_surface_pao2} mmHg."
+)
+
+# 6. Proactive Live Briefing & Alert State
+is_clinical_alert = (
+    len(critical_sampling_hours) > 0
+    or (pf_val is not None and pf_val < 200)
+    or (si_val is not None and si_val > 0.9)
+)
+
+if len(critical_sampling_hours) > 0:
+    live_briefing = (
+        f"Alert, Doctor. For {detected_pid}, BiLSTM projects PaO₂ {pao2_24h} mmHg and pH {ph_24h} at 24h. "
+        f"Targeted blood draw required at Hour {', '.join(map(str, critical_sampling_hours))}. {oxy_class}"
+    )
+else:
+    live_briefing = (
+        f"All clear, Doctor. {detected_pid} remains stable over 24 hours with projected PaO₂ {pao2_24h} mmHg "
+        f"and pH {ph_24h}. Routine blood draws can be safely deferred."
+    )
+
 telemetry_payload = {
-    "patient_id": str(patient_record.get("patient_id") or "Active Patient"),
-    "pao2_24h": pao2_trajectory[-1],
-    "ph_24h": ph_trajectory[-1],
-    "paco2_24h": paco2_trajectory[-1],
+    "patient_id": detected_pid,
+    "pao2_24h": pao2_24h,
+    "ph_24h": ph_24h,
+    "paco2_24h": paco2_24h,
+    "hco3": hco3_val,
+    "pf_ratio": pf_val if pf_val is not None else "N/A",
+    "aa_gradient": aa_val if aa_val is not None else "N/A",
+    "shock_index": si_val if si_val is not None else "N/A",
     "critical_hours": [str(h) for h in critical_sampling_hours],
     "fio2": fio2,
     "rr": rr,
     "spo2": spo2,
+    "hr": hr,
+    "top_feature": top_feature,
+    "top_val": top_val,
+    "is_alert": is_clinical_alert,
+    "briefing": live_briefing,
+    "acid_base": acid_base_msg,
+    "oxygenation": oxygenation_msg,
+    "hemodynamics": hemo_msg,
+    "sampling": sampling_msg,
+    "shap_vent": shap_vent_msg,
 }
 telemetry_json = json.dumps(telemetry_payload)
 
@@ -1691,6 +1829,11 @@ floating_orb_script = """
         parentDoc.head.appendChild(style);
     }
     style.innerHTML = `
+        @keyframes nexPulseAlert {
+            0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.65), 0 4px 14px rgba(23, 35, 58, 0.28); }
+            70% { box-shadow: 0 0 0 12px rgba(220, 38, 38, 0), 0 4px 14px rgba(23, 35, 58, 0.28); }
+            100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0), 0 4px 14px rgba(23, 35, 58, 0.28); }
+        }
         #nex-floating-root {
             position: fixed !important;
             bottom: 20px !important;
@@ -1708,19 +1851,19 @@ floating_orb_script = """
         .nex-bubble {
             pointer-events: auto !important;
             opacity: 0;
-            transform: translateY(10px) scale(0.96);
+            transform: translateY(12px) scale(0.96);
             visibility: hidden;
-            max-width: 360px;
-            width: 88vw;
+            max-width: 410px;
+            width: 90vw;
             background: __BUBBLE_BG__;
             color: __BUBBLE_INK__;
             border: 1px solid __BUBBLE_RULE__;
-            border-radius: 10px;
-            padding: 12px 15px;
+            border-radius: 14px;
+            padding: 14px 16px;
             font-size: 13px;
             line-height: 1.5;
-            text-align: center;
-            box-shadow: 0 8px 24px rgba(23, 35, 58, 0.16);
+            text-align: left;
+            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
             transition: opacity 0.25s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.25s;
         }
         .nex-bubble.open {
@@ -1735,10 +1878,81 @@ floating_orb_script = """
             font-weight: 600;
             font-size: 12px;
             color: __BUBBLE_MUTED__;
-            margin-bottom: 4px;
+            padding-bottom: 8px;
+            margin-bottom: 8px;
+            border-bottom: 1px solid __BUBBLE_RULE__;
+        }
+        .nex-status-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 6px;
+            background: ${telemetry.is_alert ? '__CRIT__' : '__OK__'};
+        }
+        .nex-response-area {
+            max-height: 150px;
+            overflow-y: auto;
+            font-size: 13px;
+            line-height: 1.5;
+            color: __BUBBLE_INK__;
+            margin-bottom: 10px;
+        }
+        .nex-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 10px;
+        }
+        .nex-chip {
+            background: __CHIP_BG__;
+            color: __BUBBLE_INK__;
+            border: 1px solid __BUBBLE_RULE__;
+            border-radius: 999px;
+            padding: 4px 10px;
+            font-size: 11.5px;
+            font-weight: 500;
+            cursor: pointer;
+            font-family: inherit;
+            transition: all 0.15s ease;
+        }
+        .nex-chip:hover {
+            border-color: __ACCENT__;
+            color: __ACCENT__;
+        }
+        .nex-input-row {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+        }
+        .nex-input {
+            flex: 1;
+            background: __CHIP_BG__;
+            color: __BUBBLE_INK__;
+            border: 1px solid __BUBBLE_RULE__;
+            border-radius: 8px;
+            padding: 7px 10px;
+            font-size: 12.5px;
+            font-family: inherit;
+            outline: none;
+        }
+        .nex-input:focus {
+            border-color: __ACCENT__;
+        }
+        .nex-mini-btn {
+            background: __ACCENT__;
+            color: #FFFFFF;
+            border: none;
+            border-radius: 8px;
+            padding: 7px 11px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            font-family: inherit;
         }
         .nex-btn {
             pointer-events: auto !important;
+            position: relative;
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -1748,7 +1962,7 @@ floating_orb_script = """
             gap: 0;
             background: #17233A;
             color: #FFFFFF;
-            border: none;
+            border: ${telemetry.is_alert ? '2px solid #EF4444' : 'none'};
             border-radius: 999px;
             font-size: 13.5px;
             font-weight: 500;
@@ -1756,6 +1970,7 @@ floating_orb_script = """
             font-family: inherit;
             overflow: hidden;
             white-space: nowrap;
+            animation: ${telemetry.is_alert ? 'nexPulseAlert 2s infinite' : 'none'};
             box-shadow: 0 4px 14px rgba(23, 35, 58, 0.28);
             transition:
                 width 0.36s cubic-bezier(0.34, 1.45, 0.64, 1),
@@ -1766,11 +1981,9 @@ floating_orb_script = """
         }
         .nex-btn:hover {
             background: #0B6E6E;
-            box-shadow: 0 6px 18px rgba(11, 110, 110, 0.35);
         }
         .nex-btn svg {
             flex-shrink: 0;
-            transition: transform 0.3s ease;
         }
         .nex-btn-label {
             max-width: 0;
@@ -1782,18 +1995,19 @@ floating_orb_script = """
                 opacity 0.22s ease;
         }
         .nex-btn.expanded {
-            width: 164px;
+            width: 168px;
             padding: 0 18px;
             gap: 9px;
             background: #0B6E6E;
+            animation: none;
         }
         .nex-btn.expanded .nex-btn-label {
-            max-width: 120px;
+            max-width: 124px;
             opacity: 1;
         }
         body.mode-phone #nex-floating-root { bottom: 14px !important; }
         body.mode-phone .nex-btn { width: 44px; height: 44px; }
-        body.mode-phone .nex-btn.expanded { width: 156px; padding: 0 16px; }
+        body.mode-phone .nex-btn.expanded { width: 158px; padding: 0 16px; }
     `;
 
     const root = parentDoc.createElement('div');
@@ -1801,10 +2015,25 @@ floating_orb_script = """
     root.innerHTML = `
         <div id="nexBubbleBox" class="nex-bubble">
             <div class="nex-head">
-                <span>Nex clinical assistant</span>
-                <span id="nexCloseBtn" style="cursor:pointer; padding:0 4px;">✕</span>
+                <span><span class="nex-status-dot"></span>Nex Clinical AI · ${telemetry.patient_id}</span>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <span id="nexMuteBtn" title="Toggle Voice" style="cursor:pointer; font-size:13px;">🔊</span>
+                    <span id="nexCloseBtn" title="Close" style="cursor:pointer; padding:0 4px;">✕</span>
+                </div>
             </div>
-            <div id="nexBubbleContent"></div>
+            <div id="nexBubbleContent" class="nex-response-area"></div>
+            <div class="nex-chips">
+                <button type="button" class="nex-chip" data-topic="acid_base">Acid-Base</button>
+                <button type="button" class="nex-chip" data-topic="sampling">Blood Draw</button>
+                <button type="button" class="nex-chip" data-topic="oxygenation">Oxygenation</button>
+                <button type="button" class="nex-chip" data-topic="shap_vent">SHAP & Vent</button>
+                <button type="button" class="nex-chip" data-topic="hemodynamics">Shock Index</button>
+            </div>
+            <div class="nex-input-row">
+                <input id="nexQueryInput" class="nex-input" type="text" placeholder="Ask about pH, PaO₂, P/F, draw..." />
+                <button id="nexMicInputBtn" type="button" class="nex-mini-btn" title="Speak question" style="background:#334155;">🎙️</button>
+                <button id="nexSendBtn" type="button" class="nex-mini-btn">Ask</button>
+            </div>
         </div>
         <button id="nexOrbTrigger" class="nex-btn" type="button" aria-label="Nex Assistant">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -1824,9 +2053,15 @@ floating_orb_script = """
     const bubbleBox = parentDoc.getElementById('nexBubbleBox');
     const bubbleContent = parentDoc.getElementById('nexBubbleContent');
     const closeBtn = parentDoc.getElementById('nexCloseBtn');
+    const muteBtn = parentDoc.getElementById('nexMuteBtn');
+    const queryInput = parentDoc.getElementById('nexQueryInput');
+    const sendBtn = parentDoc.getElementById('nexSendBtn');
+    const micInputBtn = parentDoc.getElementById('nexMicInputBtn');
+
+    let voiceEnabled = true;
 
     function speak(text) {
-        if (!('speechSynthesis' in parentWin)) return;
+        if (!voiceEnabled || !('speechSynthesis' in parentWin)) return;
         parentWin.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
         utter.rate = 1.05;
@@ -1836,21 +2071,36 @@ floating_orb_script = """
         parentWin.speechSynthesis.speak(utter);
     }
 
+    function respond(text) {
+        bubbleContent.innerText = text;
+        speak(text);
+    }
+
+    function answerClinicalQuery(rawQ) {
+        const q = rawQ.toLowerCase().trim();
+        if (!q) return;
+
+        if (q.includes('ph') || q.includes('acid') || q.includes('alkal') || q.includes('hco3') || q.includes('bicarb') || q.includes('paco2') || q.includes('co2')) {
+            respond(telemetry.acid_base);
+        } else if (q.includes('draw') || q.includes('sample') || q.includes('blood') || q.includes('hour') || q.includes('when') || q.includes('alert')) {
+            respond(telemetry.sampling);
+        } else if (q.includes('pao2') || q.includes('oxy') || q.includes('p/f') || q.includes('pf') || q.includes('ards') || q.includes('hypox') || q.includes('gradient')) {
+            respond(telemetry.oxygenation);
+        } else if (q.includes('shap') || q.includes('driver') || q.includes('fio2') || q.includes('vent') || q.includes('anfis') || q.includes('rr') || q.includes('sopavent')) {
+            respond(telemetry.shap_vent);
+        } else if (q.includes('shock') || q.includes('hr') || q.includes('heart') || q.includes('hemo') || q.includes('bp') || q.includes('spo2')) {
+            respond(telemetry.hemodynamics);
+        } else {
+            respond(
+                `For ${telemetry.patient_id}: 24h projected PaO₂ is ${telemetry.pao2_24h} mmHg, pH ${telemetry.ph_24h}, PaCO₂ ${telemetry.paco2_24h} mmHg (P/F ratio: ${telemetry.pf_ratio}). ${telemetry.sampling}`
+            );
+        }
+    }
+
     function openAssistant() {
         btn.classList.add('expanded');
         bubbleBox.classList.add('open');
-
-        let statusMsg = "";
-        if (telemetry.critical_hours.length > 0) {
-            statusMsg = "Warning Doctor. BiLSTM forecasts critical levels for " + telemetry.patient_id +
-                        ". PaO2 reaches " + telemetry.pao2_24h + " mmHg. Targeted blood draw required at Hour " +
-                        telemetry.critical_hours.join(", ") + ".";
-        } else {
-            statusMsg = "All clear, Doctor. BiLSTM projects stable gas levels over 24 hours for " + telemetry.patient_id +
-                        ". PaO2 at " + telemetry.pao2_24h + " mmHg. Routine draws can be safely deferred.";
-        }
-        bubbleContent.innerText = statusMsg;
-        speak(statusMsg);
+        respond(telemetry.briefing);
     }
 
     function closeAssistant() {
@@ -1874,6 +2124,64 @@ floating_orb_script = """
             closeAssistant();
         };
     }
+    if (muteBtn) {
+        muteBtn.onclick = (e) => {
+            e.stopPropagation();
+            voiceEnabled = !voiceEnabled;
+            muteBtn.innerText = voiceEnabled ? '🔊' : '🔇';
+            if (!voiceEnabled && 'speechSynthesis' in parentWin) {
+                parentWin.speechSynthesis.cancel();
+            }
+        };
+    }
+
+    root.querySelectorAll('.nex-chip').forEach(chip => {
+        chip.onclick = (e) => {
+            e.stopPropagation();
+            const topic = chip.getAttribute('data-topic');
+            if (telemetry[topic]) {
+                respond(telemetry[topic]);
+            }
+        };
+    });
+
+    if (sendBtn && queryInput) {
+        sendBtn.onclick = (e) => {
+            e.stopPropagation();
+            answerClinicalQuery(queryInput.value);
+            queryInput.value = '';
+        };
+        queryInput.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                answerClinicalQuery(queryInput.value);
+                queryInput.value = '';
+            }
+        };
+    }
+
+    if (micInputBtn) {
+        const SpeechRec = parentWin.SpeechRecognition || parentWin.webkitSpeechRecognition;
+        if (!SpeechRec) {
+            micInputBtn.style.display = 'none';
+        } else {
+            micInputBtn.onclick = (e) => {
+                e.stopPropagation();
+                const rec = new SpeechRec();
+                rec.lang = 'en-US';
+                micInputBtn.innerText = '⏺️';
+                rec.onresult = (ev) => {
+                    const transcript = ev.results[0][0].transcript;
+                    queryInput.value = transcript;
+                    answerClinicalQuery(transcript);
+                };
+                rec.onend = () => {
+                    micInputBtn.innerText = '🎙️';
+                };
+                rec.start();
+            };
+        }
+    }
 
     if (parentWin._nexOutsideClickHandler) {
         parentDoc.removeEventListener('click', parentWin._nexOutsideClickHandler);
@@ -1887,5 +2195,5 @@ floating_orb_script = """
     parentDoc.addEventListener('click', parentWin._nexOutsideClickHandler);
 })();
 </script>
-""".replace("__TELEMETRY__", telemetry_json).replace("__BUBBLE_BG__", BUBBLE_BG_VAR).replace("__BUBBLE_INK__", INK).replace("__BUBBLE_RULE__", RULE).replace("__BUBBLE_MUTED__", MUTED)
+""".replace("__TELEMETRY__", telemetry_json).replace("__BUBBLE_BG__", BUBBLE_BG_VAR).replace("__BUBBLE_INK__", INK).replace("__BUBBLE_RULE__", RULE).replace("__BUBBLE_MUTED__", MUTED).replace("__CHIP_BG__", CHIP_BG_VAR).replace("__ACCENT__", ACCENT_VAR).replace("__CRIT__", C_CRIT).replace("__OK__", C_OK)
 components.html(floating_orb_script, height=0)
