@@ -1,6 +1,7 @@
 from datetime import datetime
 import json
 import os
+import re
 import time
 import joblib
 import numpy as np
@@ -19,13 +20,12 @@ st.set_page_config(
     page_title="CDSS - ICU Blood Gas Predictor",
     page_icon="nex_logo.png",
     layout="wide",
-    initial_sidebar_state="auto",  # Auto-sorok sidebar di phone/tablet, buka di desktop
+    initial_sidebar_state="auto",
 )
 
 if "dark_mode" not in st.session_state:
     st.session_state.dark_mode = False
 
-# Butang bulat Dark/Light Mode di penjuru atas kanan
 theme_icon = "🌙" if st.session_state.dark_mode else "💡"
 if st.button(theme_icon, key="theme_toggle_btn", help="Tukar Dark / Light Mode"):
     st.session_state.dark_mode = not st.session_state.dark_mode
@@ -34,7 +34,6 @@ if st.button(theme_icon, key="theme_toggle_btn", help="Tukar Dark / Light Mode")
 KPA_TO_MMHG = 7.50062
 IS_DARK = st.session_state.dark_mode
 
-# Palette (Adaptive Clinical Light / Dark)
 if IS_DARK:
     BG_VAR = "#0B1120"
     SURFACE_VAR = "#131C31"
@@ -121,7 +120,6 @@ st.markdown(
     }}
     #MainMenu, footer {{ visibility: hidden; }}
 
-    /* Butang bulat Dark/Light Mode di penjuru atas kanan */
     div.st-key-theme_toggle_btn {{
         position: fixed !important;
         top: 56px !important;
@@ -148,7 +146,6 @@ st.markdown(
         transform: scale(1.06);
     }}
 
-    /* Page title + Viewport Pill */
     .app-title {{
         display: flex;
         justify-content: space-between;
@@ -193,7 +190,6 @@ st.markdown(
         background: var(--accent);
     }}
 
-    /* Section headings */
     .section-header {{
         font-size: 16px;
         font-weight: 600;
@@ -207,7 +203,6 @@ st.markdown(
     .note {{ font-size: 12.5px; line-height: 1.55; color: var(--muted); margin: 8px 0 0 0; }}
     .note strong {{ color: var(--ink); font-weight: 600; }}
 
-    /* Patient bar */
     .patient-bar {{
         display: flex;
         flex-wrap: wrap;
@@ -227,7 +222,6 @@ st.markdown(
     .patient-bar .k {{ font-size: 11.5px; color: var(--muted); font-weight: 500; }}
     .patient-bar .v {{ font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; color: var(--ink); }}
 
-    /* Sampling decision */
     .decision {{
         border-left: 4px solid;
         border-radius: 6px;
@@ -242,7 +236,6 @@ st.markdown(
     .decision.alert {{ border-color: var(--crit); background: var(--crit-bg); }}
     .decision.alert .t {{ color: var(--crit); }}
 
-    /* Readout strips */
     .readouts {{
         display: grid;
         background: var(--surface);
@@ -285,7 +278,6 @@ st.markdown(
     .good {{ color: var(--ok); font-weight: 600; }}
     .bad {{ color: var(--crit); font-weight: 600; }}
 
-    /* Sidebar */
     section[data-testid="stSidebar"],
     section[data-testid="stSidebar"] > div {{
         background: var(--surface) !important;
@@ -317,7 +309,6 @@ st.markdown(
     .side-note.err {{ background: var(--crit-bg); border-color: var(--crit); color: var(--crit); }}
     .side-note.info {{ background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }}
 
-    /* Table */
     [data-testid="stTable"] {{ overflow-x: auto; }}
     [data-testid="stTable"] table {{
         border: 1px solid var(--rule);
@@ -352,73 +343,35 @@ st.markdown(
         border-top: 1px solid var(--rule);
     }}
 
-    /* =========================================================
-       RESPONSIVE BREAKPOINTS: PHONE / TABLET / DESKTOP
-       ========================================================= */
-
-    /* 📱 PHONE (< 768px) */
     @media (max-width: 767px) {{
         .main .block-container {{
             padding: 1.1rem 1rem 5.5rem 1rem !important;
         }}
-        .readouts.c3 {{
-            grid-template-columns: 1fr !important;
-        }}
-        .readouts.c5 {{
-            grid-template-columns: repeat(2, 1fr) !important;
-        }}
-        .readouts.c5 .cell:last-child {{
-            grid-column: span 2;
-            border-right: none;
-        }}
+        .readouts.c3 {{ grid-template-columns: 1fr !important; }}
+        .readouts.c5 {{ grid-template-columns: repeat(2, 1fr) !important; }}
+        .readouts.c5 .cell:last-child {{ grid-column: span 2; border-right: none; }}
         .cell {{
             border-right: none !important;
             border-bottom: 1px solid var(--rule);
             padding: 13px 15px;
         }}
-        .readouts.c5 .cell:nth-child(odd):not(:last-child) {{
-            border-right: 1px solid var(--rule) !important;
-        }}
+        .readouts.c5 .cell:nth-child(odd):not(:last-child) {{ border-right: 1px solid var(--rule) !important; }}
         .cell:last-child {{ border-bottom: none; }}
-        .patient-bar .item {{
-            flex: 1 1 45%;
-            border-bottom: 1px solid var(--rule);
-            padding: 9px 14px;
-        }}
-        /* Paksa kolum graf Streamlit bertindan penuh pada phone */
-        div[data-testid="stHorizontalBlock"] {{
-            flex-direction: column !important;
-            gap: 1rem !important;
-        }}
+        .patient-bar .item {{ flex: 1 1 45%; border-bottom: 1px solid var(--rule); padding: 9px 14px; }}
+        div[data-testid="stHorizontalBlock"] {{ flex-direction: column !important; gap: 1rem !important; }}
         div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {{
-            width: 100% !important;
-            flex: 1 1 100% !important;
-            min-width: 100% !important;
+            width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important;
         }}
     }}
 
-    /* 📟 TABLET (768px - 1199px) */
     @media (min-width: 768px) and (max-width: 1199px) {{
-        .main .block-container {{
-            padding: 1.6rem 1.8rem 5.5rem 1.8rem !important;
-        }}
-        .readouts.c3 {{
-            grid-template-columns: repeat(3, 1fr);
-        }}
-        .readouts.c5 {{
-            grid-template-columns: repeat(3, 1fr);
-        }}
-        .readouts.c5 .cell {{
-            border-bottom: 1px solid var(--rule);
-        }}
-        div[data-testid="stHorizontalBlock"] {{
-            flex-direction: column !important;
-            gap: 1.2rem !important;
-        }}
+        .main .block-container {{ padding: 1.6rem 1.8rem 5.5rem 1.8rem !important; }}
+        .readouts.c3 {{ grid-template-columns: repeat(3, 1fr); }}
+        .readouts.c5 {{ grid-template-columns: repeat(3, 1fr); }}
+        .readouts.c5 .cell {{ border-bottom: 1px solid var(--rule); }}
+        div[data-testid="stHorizontalBlock"] {{ flex-direction: column !important; gap: 1.2rem !important; }}
         div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {{
-            width: 100% !important;
-            flex: 1 1 100% !important;
-            min-width: 100% !important;
+            width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important;
         }}
     }}
     </style>
@@ -445,6 +398,12 @@ def show_upload_error(message="Upload failed."):
 
 def show_upload_loading(message="Processing..."):
     side_note(message, "info")
+
+
+def extract_trailing_number(text):
+    """Ambil nombor di hujung ID sahaja (cth: 'ICU-FP17-500' -> 500, bukan 17500)."""
+    m = re.search(r"(\d+)$", str(text).strip())
+    return int(m.group(1)) if m else None
 
 
 st.markdown(
@@ -741,18 +700,13 @@ def extract_patient_record(df, mapping, target_pid=None):
         clean_target = str(target_pid).strip().lower()
         pid_series = df[pid_col].astype(str).str.strip().str.lower()
 
-        # 1. Padanan tepat dahulu
         matched_rows = df[pid_series == clean_target]
 
-        # 2. Jika tiada padanan tepat, padankan nombor di hujung ID (cth: "500" -> ICU-FP17-500 / PT 500)
         if len(matched_rows) == 0:
-            digits_only = "".join(filter(str.isdigit, clean_target))
-            if digits_only:
-                num_int = int(digits_only)
+            target_num = extract_trailing_number(clean_target)
+            if target_num is not None:
                 matched_rows = df[
-                    pid_series.str.extract(r'(\d+)$')[0].fillna("-1").apply(
-                        lambda x: int(x) == num_int if x.isdigit() else False
-                    )
+                    pid_series.apply(lambda x: extract_trailing_number(x) == target_num)
                 ]
         if len(matched_rows) > 0:
             row = matched_rows.iloc[0]
@@ -863,9 +817,9 @@ def trigger_patient_search():
     if CLOUD_ENABLED and sq:
         rec_bq = get_patient_latest(sq)
         if not rec_bq:
-            digits = "".join(filter(str.isdigit, sq))
-            if digits:
-                alt_pid = f"ICU-FP17-{int(digits):03d}" if int(digits) < 1000 else f"ICU-FP17-{digits}"
+            t_num = extract_trailing_number(sq)
+            if t_num is not None:
+                alt_pid = f"ICU-FP17-{t_num:03d}" if t_num < 1000 else f"ICU-FP17-{t_num}"
                 rec_bq = get_patient_latest(alt_pid)
         if rec_bq:
             st.session_state.active_patient = rec_bq
@@ -980,37 +934,39 @@ if uploaded_file is not None:
             )
 
         mapping, matched = auto_map_columns(df_up.columns)
+
+        if "patient_id" not in mapping and len(df_up.columns) > 0:
+            mapping["patient_id"] = df_up.columns[0]
+            matched.add("patient_id")
+
         target_pid = st.session_state.selected_csv_pid
 
-        if "patient_id" in mapping and len(df_up) > 1:
+        if "patient_id" in mapping and len(df_up) > 0:
             pid_col = mapping["patient_id"]
-            all_csv_pids = df_up[pid_col].dropna().astype(str).unique().tolist()
+            all_csv_pids = df_up[pid_col].dropna().astype(str).str.strip().unique().tolist()
 
             if st.session_state.search_query:
-                sq = st.session_state.search_query.lower()
-                digits = "".join(filter(str.isdigit, sq))
+                sq = st.session_state.search_query.strip().lower()
+                sq_num = extract_trailing_number(sq)
                 filtered_pids = [
                     p
                     for p in all_csv_pids
-                    if sq in p.lower() or (digits and digits in "".join(filter(str.isdigit, p)))
+                    if sq in p.lower()
+                    or (sq_num is not None and extract_trailing_number(p) == sq_num)
                 ]
                 if len(filtered_pids) > 0:
                     all_csv_pids = filtered_pids
+                else:
+                    st.sidebar.warning(f"No patient matching '{st.session_state.search_query}' in column '{pid_col}'.")
 
             default_idx = 0
             if target_pid:
                 clean_t = str(target_pid).strip().lower()
-                digits_t = "".join(filter(str.isdigit, clean_t))
+                t_num = extract_trailing_number(clean_t)
                 for idx, p in enumerate(all_csv_pids):
-                    p_low = p.strip().lower()
-                    if p_low == clean_t:
+                    if p.lower() == clean_t or (t_num is not None and extract_trailing_number(p) == t_num):
                         default_idx = idx
                         break
-                    if digits_t:
-                        p_digits = "".join(filter(str.isdigit, p_low))
-                        if p_digits and int(p_digits) == int(digits_t):
-                            default_idx = idx
-                            break
 
             chosen_csv_pid = st.sidebar.selectbox(
                 f"Patient in file ({len(all_csv_pids)} found)",
@@ -1018,7 +974,6 @@ if uploaded_file is not None:
                 index=default_idx,
                 key="csv_pid_selector",
             )
-            st.session_state.selected_csv_pid = chosen_csv_pid
             target_pid = chosen_csv_pid
 
         patient_record, conv_notes = extract_patient_record(df_up, mapping, target_pid=target_pid)
@@ -1170,11 +1125,9 @@ def run_sopavent_simulation(hours_seq, pao2_baseline, fio2_val, paco2_val, rr_va
     fdec = fio2_val / 100.0 if fio2_val > 1.0 else fio2_val
     pao2_alveolar = (fdec * 713.0) - (paco2_val / 0.8)
 
-    # Physiological Shunt Fraction (X) for Fecal Peritonitis
     shunt_fraction = 0.18 + ((rr_val - 18.0) * 0.002)
     shunt_fraction = max(0.10, min(0.35, shunt_fraction))
 
-    # Diffusion Impairment / Alveolar Coupling for FP Cohort
     simulated_target = pao2_alveolar * (1.0 - shunt_fraction) * 0.65
     steady_state_pao2 = pao2_baseline + (simulated_target - pao2_baseline) * 0.20
     steady_state_pao2 = max(55.0, min(160.0, steady_state_pao2))
@@ -1432,7 +1385,6 @@ st.markdown('<div class="section-header">Trajectory and explainability</div>', u
 
 col_a, col_right = st.columns([1.5, 1], gap="large")
 
-# --- PANEL A ---
 with col_a:
     st.markdown('<div class="panel-title">A. BiLSTM trajectory against SOPAVent</div>', unsafe_allow_html=True)
 
@@ -1440,7 +1392,6 @@ with col_a:
         rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.08, row_heights=[0.44, 0.28, 0.28]
     )
 
-    # Normal ranges
     fig_line.add_hrect(y0=75, y1=100, fillcolor=C_OK, opacity=0.08, line_width=0, row=1, col=1)
     fig_line.add_hrect(y0=7.35, y1=7.45, fillcolor=C_OK, opacity=0.08, line_width=0, row=2, col=1)
     fig_line.add_hrect(y0=35, y1=45, fillcolor=C_OK, opacity=0.08, line_width=0, row=3, col=1)
@@ -1518,7 +1469,6 @@ with col_a:
     )
 
 with col_right:
-    # --- PANEL B ---
     st.markdown('<div class="panel-title">B. ANFIS fuzzy surface</div>', unsafe_allow_html=True)
 
     x_axis = np.linspace(21, 100, 30)
@@ -1566,7 +1516,6 @@ with col_right:
         unsafe_allow_html=True,
     )
 
-    # --- PANEL C ---
     st.markdown('<div class="panel-title" style="margin-top:26px;">C. Feature importance (SHAP)</div>', unsafe_allow_html=True)
 
     shap_rr_val = round(0.15 + (rr / 100.0), 2)
@@ -1691,7 +1640,6 @@ floating_orb_script = """
     const parentDoc = parentWin.document;
     const telemetry = __TELEMETRY__;
 
-    // Auto-detect Phone / Tablet / Desktop
     function updateViewportMode() {
         const w = parentWin.innerWidth;
         const isTouch = ('ontouchstart' in parentWin) || (navigator.maxTouchPoints > 0);
@@ -1772,8 +1720,6 @@ floating_orb_script = """
             color: __BUBBLE_MUTED__;
             margin-bottom: 4px;
         }
-
-        /* Default State: Bulat (Circle + Mic Icon) */
         .nex-btn {
             pointer-events: auto !important;
             display: inline-flex;
@@ -1818,8 +1764,6 @@ floating_orb_script = """
                 max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
                 opacity 0.22s ease;
         }
-
-        /* Expanded State: Lebar + Teks "Nex Assistant" */
         .nex-btn.expanded {
             width: 164px;
             padding: 0 18px;
@@ -1830,19 +1774,9 @@ floating_orb_script = """
             max-width: 120px;
             opacity: 1;
         }
-
-        /* Phone adjustments */
-        body.mode-phone #nex-floating-root {
-            bottom: 14px !important;
-        }
-        body.mode-phone .nex-btn {
-            width: 44px;
-            height: 44px;
-        }
-        body.mode-phone .nex-btn.expanded {
-            width: 156px;
-            padding: 0 16px;
-        }
+        body.mode-phone #nex-floating-root { bottom: 14px !important; }
+        body.mode-phone .nex-btn { width: 44px; height: 44px; }
+        body.mode-phone .nex-btn.expanded { width: 156px; padding: 0 16px; }
     `;
 
     const root = parentDoc.createElement('div');
@@ -1910,18 +1844,13 @@ floating_orb_script = """
         }
     }
 
-    // Tekan butang mic -> Kembang jadi lebar + "Nex Assistant"
     btn.onclick = (e) => {
         e.stopPropagation();
         openAssistant();
     };
-
-    // Elak tertutup kalau klik dalam kotak mesej
     bubbleBox.onclick = (e) => {
         e.stopPropagation();
     };
-
-    // Tekan butang X -> Kecut balik jadi bulat
     if (closeBtn) {
         closeBtn.onclick = (e) => {
             e.stopPropagation();
@@ -1929,7 +1858,6 @@ floating_orb_script = """
         };
     }
 
-    // Tekan tempat lain di luar butang/kotak -> Auto kecut balik jadi bulat
     if (parentWin._nexOutsideClickHandler) {
         parentDoc.removeEventListener('click', parentWin._nexOutsideClickHandler);
     }
