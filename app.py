@@ -54,15 +54,16 @@ if IS_DARK:
     ACCENT_VAR = "#2DD4BF"
     ACCENT_SOFT_VAR = "#132E32"
     WARN_VAR = "#FB923C"
-    # iOS Frosted Glass Tokens (Dark)
     SIDEBAR_GLASS_BG = "rgba(15, 23, 42, 0.72)"
     SIDEBAR_GLASS_BORDER = "rgba(255, 255, 255, 0.14)"
     SIDEBAR_GLASS_SHADOW = "4px 0 30px rgba(0, 0, 0, 0.50)"
-    BUBBLE_GLASS_BG = "rgba(19, 28, 49, 0.72)"
+    BUBBLE_GLASS_BG = "rgba(19, 28, 49, 0.76)"
     BUBBLE_GLASS_BORDER = "rgba(255, 255, 255, 0.16)"
     BUBBLE_GLASS_SHADOW = "0 20px 44px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14)"
-    CHIP_GLASS_BG = "rgba(30, 41, 59, 0.55)"
+    CHIP_GLASS_BG = "rgba(30, 41, 59, 0.58)"
     BTN_GLASS_BG = "rgba(30, 41, 59, 0.72)"
+    USER_MSG_BG = "rgba(45, 212, 191, 0.18)"
+    AI_MSG_BG = "rgba(30, 41, 59, 0.65)"
 else:
     BG_VAR = "#F4F6F8"
     SURFACE_VAR = "#FFFFFF"
@@ -83,15 +84,16 @@ else:
     ACCENT_VAR = "#0B6E6E"
     ACCENT_SOFT_VAR = "#E6F2F2"
     WARN_VAR = "#B54708"
-    # iOS Frosted Glass Tokens (Light)
     SIDEBAR_GLASS_BG = "rgba(255, 255, 255, 0.70)"
     SIDEBAR_GLASS_BORDER = "rgba(255, 255, 255, 0.75)"
     SIDEBAR_GLASS_SHADOW = "4px 0 28px rgba(15, 23, 42, 0.08)"
-    BUBBLE_GLASS_BG = "rgba(255, 255, 255, 0.72)"
-    BUBBLE_GLASS_BORDER = "rgba(255, 255, 255, 0.80)"
+    BUBBLE_GLASS_BG = "rgba(255, 255, 255, 0.76)"
+    BUBBLE_GLASS_BORDER = "rgba(255, 255, 255, 0.85)"
     BUBBLE_GLASS_SHADOW = "0 18px 42px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.90)"
-    CHIP_GLASS_BG = "rgba(255, 255, 255, 0.55)"
+    CHIP_GLASS_BG = "rgba(255, 255, 255, 0.62)"
     BTN_GLASS_BG = "rgba(255, 255, 255, 0.72)"
+    USER_MSG_BG = "rgba(11, 110, 110, 0.12)"
+    AI_MSG_BG = "rgba(241, 245, 249, 0.80)"
 
 PLOT_FONT = dict(family="IBM Plex Sans, sans-serif", color=INK, size=12)
 
@@ -133,6 +135,18 @@ st.markdown(
         padding: 2rem 2.5rem 6rem 2.5rem;
     }}
     #MainMenu, footer {{ visibility: hidden; }}
+
+    /* Sorok input bridge komunikasi antara JS bubble & Gemini Python */
+    div.st-key-nex_bridge_input {{
+        position: fixed !important;
+        left: -9999px !important;
+        top: -9999px !important;
+        width: 1px !important;
+        height: 1px !important;
+        opacity: 0 !important;
+        overflow: hidden !important;
+        pointer-events: none !important;
+    }}
 
     /* Theme Toggle Pill (iOS Frosted Glass) */
     div.st-key-theme_toggle_btn {{
@@ -443,7 +457,6 @@ def show_upload_loading(message="Processing..."):
 
 
 def extract_trailing_number(text):
-    """Ambil nombor di hujung ID sahaja (cth: 'ICU-FP17-500' -> 500, bukan 17500)."""
     m = re.search(r"(\d+)$", str(text).strip())
     return int(m.group(1)) if m else None
 
@@ -835,6 +848,10 @@ if "current_active_pid" not in st.session_state:
     st.session_state.current_active_pid = None
 if "conversion_notes" not in st.session_state:
     st.session_state.conversion_notes = []
+if "nex_chats_by_pid" not in st.session_state:
+    st.session_state.nex_chats_by_pid = {}
+if "nex_last_ts" not in st.session_state:
+    st.session_state.nex_last_ts = 0
 
 # ------------------------------------------------------------------
 # 6. SIDEBAR - SEARCH PATIENT REGISTRY
@@ -1677,7 +1694,7 @@ st.markdown(
 )
 
 # ------------------------------------------------------------------
-# 16. NEX LIVING CLINICAL AI ASSISTANT (iOS FROSTED GLASS)
+# 16. NEX CLINICAL AI (GEMINI CONVERSATIONAL COPILOT + FROSTED GLASS)
 # ------------------------------------------------------------------
 ph_24h = ph_trajectory[-1]
 pao2_24h = pao2_trajectory[-1]
@@ -1687,46 +1704,21 @@ pf_val = derived_metrics.get("pf_ratio")
 aa_val = derived_metrics.get("aa_gradient")
 si_val = derived_metrics.get("shock_index")
 
-# 1. Acid-Base Clinical Reasoning
+# Local Clinical Fallback Summaries (used if GEMINI_API_KEY is not configured yet)
 if ph_24h < 7.35:
     if paco2_24h > 45 and hco3_val < 22:
-        acid_base_msg = (
-            f"Mixed respiratory and metabolic acidosis projected at 24h (pH {ph_24h}, "
-            f"PaCO₂ {paco2_24h} mmHg, HCO₃⁻ {hco3_val} mmol/L). Evaluate alveolar ventilation and sepsis perfusion."
-        )
+        acid_base_msg = f"Mixed respiratory and metabolic acidosis projected at 24h (pH {ph_24h}, PaCO₂ {paco2_24h} mmHg, HCO₃⁻ {hco3_val} mmol/L)."
     elif paco2_24h > 45:
-        acid_base_msg = (
-            f"Respiratory acidosis projected at 24h (pH {ph_24h} with hypercapnia PaCO₂ {paco2_24h} mmHg). "
-            f"Consider minute ventilation review (current RR {rr} bpm)."
-        )
+        acid_base_msg = f"Respiratory acidosis projected at 24h (pH {ph_24h}, PaCO₂ {paco2_24h} mmHg). Review minute ventilation (current RR {rr} bpm)."
     elif hco3_val < 22:
-        acid_base_msg = (
-            f"Metabolic acidosis pattern (pH {ph_24h} with low HCO₃⁻ {hco3_val} mmol/L), "
-            f"consistent with fecal peritonitis sepsis physiology. Monitor lactate and fluid balance."
-        )
+        acid_base_msg = f"Metabolic acidosis pattern (pH {ph_24h}, HCO₃⁻ {hco3_val} mmol/L), consistent with fecal peritonitis sepsis physiology."
     else:
-        acid_base_msg = f"Mild acidemia projected (pH {ph_24h}, PaCO₂ {paco2_24h} mmHg). Continue serial trend review."
+        acid_base_msg = f"Mild acidemia projected (pH {ph_24h}, PaCO₂ {paco2_24h} mmHg)."
 elif ph_24h > 7.45:
-    if paco2_24h < 35:
-        acid_base_msg = (
-            f"Respiratory alkalosis projected (pH {ph_24h} with hypocapnia PaCO₂ {paco2_24h} mmHg). "
-            f"Assess for hyperventilation, pain, or ventilator over-assistance."
-        )
-    elif hco3_val > 26:
-        acid_base_msg = f"Metabolic alkalosis pattern (pH {ph_24h}, HCO₃⁻ {hco3_val} mmol/L)."
-    else:
-        acid_base_msg = f"Mild alkalemia projected (pH {ph_24h})."
+    acid_base_msg = f"Alkalemia projected at 24h (pH {ph_24h}, PaCO₂ {paco2_24h} mmHg, HCO₃⁻ {hco3_val} mmol/L)."
 else:
-    if paco2_24h > 45 or paco2_24h < 35 or hco3_val < 22 or hco3_val > 26:
-        acid_base_msg = (
-            f"Compensated acid-base state (pH {ph_24h} within 7.35–7.45, PaCO₂ {paco2_24h} mmHg, HCO₃⁻ {hco3_val} mmol/L)."
-        )
-    else:
-        acid_base_msg = (
-            f"Normal acid-base homeostasis projected over 24h (pH {ph_24h}, PaCO₂ {paco2_24h} mmHg, HCO₃⁻ {hco3_val} mmol/L)."
-        )
+    acid_base_msg = f"Normal acid-base homeostasis projected over 24h (pH {ph_24h}, PaCO₂ {paco2_24h} mmHg, HCO₃⁻ {hco3_val} mmol/L)."
 
-# 2. Oxygenation & Berlin ARDS Assessment
 if pf_val is not None:
     if pf_val < 100:
         oxy_class = f"Severe oxygenation impairment (P/F ratio {pf_val} mmHg, Berlin severe hypoxemia <100)."
@@ -1740,51 +1732,29 @@ else:
     oxy_class = f"Baseline PaO₂ is {pao2_0} mmHg on FiO₂ {fio2}%."
 
 aa_note = f" A-a gradient is {aa_val} mmHg." if aa_val is not None else ""
-oxygenation_msg = (
-    f"{oxy_class}{aa_note} BiLSTM projects 24h PaO₂ at {pao2_24h} mmHg "
-    f"(vs SOPAVent mechanistic baseline {sopavent_trajectory[-1]} mmHg)."
-)
+oxygenation_msg = f"{oxy_class}{aa_note} BiLSTM projects 24h PaO₂ at {pao2_24h} mmHg (vs SOPAVent {sopavent_trajectory[-1]} mmHg)."
 
-# 3. Hemodynamics & Shock Index
 if si_val is not None:
-    if si_val > 0.9:
-        hemo_msg = f"Elevated Shock Index ({si_val}; normal 0.5–0.7), signaling potential occult shock—correlate with MAP and vasopressors."
-    elif si_val > 0.7:
-        hemo_msg = f"Borderline Shock Index ({si_val}; normal 0.5–0.7). Maintain close hemodynamic surveillance."
-    else:
-        hemo_msg = f"Stable Shock Index ({si_val}, within 0.5–0.7 normal range) with HR {hr} bpm and SpO₂ {spo2}%."
+    hemo_msg = f"Shock Index is {si_val} (normal 0.5–0.7) with HR {hr} bpm and SpO₂ {spo2}%."
 else:
-    hemo_msg = f"Current HR {hr} bpm, SpO₂ {spo2}%. Systolic BP not present in active row to compute Shock Index."
+    hemo_msg = f"Current HR {hr} bpm, SpO₂ {spo2}%."
 
-# 4. Sampling Rationale
 if len(critical_sampling_hours) > 0:
-    first_h = critical_sampling_hours[0]
-    idx_h = hours.index(first_h)
-    reasons = []
-    if pao2_trajectory[idx_h] < 70:
-        reasons.append(f"PaO₂ drops to {pao2_trajectory[idx_h]} mmHg (<70)")
-    if ph_trajectory[idx_h] < 7.30 or ph_trajectory[idx_h] > 7.50:
-        reasons.append(f"pH reaches {ph_trajectory[idx_h]} (outside 7.30–7.50)")
-    if paco2_trajectory[idx_h] < 30 or paco2_trajectory[idx_h] > 50:
-        reasons.append(f"PaCO₂ shifts to {paco2_trajectory[idx_h]} mmHg (outside 30–50)")
-    reason_str = "; ".join(reasons) if reasons else "threshold boundary crossing"
     sampling_msg = (
         f"Targeted ABG draw advised at Hour {', '.join(map(str, critical_sampling_hours))}. "
-        f"First breach at Hour {first_h}: {reason_str}. Non-critical checkpoints can be skipped."
+        f"Non-critical checkpoints can be deferred."
     )
 else:
     sampling_msg = (
         "All 3-hourly checkpoints stay within clinical guardrails (PaO₂ ≥70 mmHg, pH 7.30–7.50, PaCO₂ 30–50 mmHg). "
-        "Routine arterial draws can be safely deferred, reducing blood draw burden by up to 75%."
+        "Routine arterial draws can be safely deferred."
     )
 
-# 5. SHAP & Ventilator Insight
 shap_vent_msg = (
     f"Top SHAP driver is {top_feature} (impact {top_val}). At FiO₂ {fio2}% and RR {rr} bpm, "
-    f"the ANFIS fuzzy surface estimates steady oxygenation around {est_surface_pao2} mmHg."
+    f"ANFIS surface estimates steady oxygenation around {est_surface_pao2} mmHg."
 )
 
-# 6. Proactive Live Briefing & Alert State
 is_clinical_alert = (
     len(critical_sampling_hours) > 0
     or (pf_val is not None and pf_val < 200)
@@ -1802,29 +1772,127 @@ else:
         f"and pH {ph_24h}. Routine blood draws can be safely deferred."
     )
 
+
+def get_gemini_api_key():
+    try:
+        if "GEMINI_API_KEY" in st.secrets:
+            return str(st.secrets["GEMINI_API_KEY"]).strip()
+        if "gemini" in st.secrets and "api_key" in st.secrets["gemini"]:
+            return str(st.secrets["gemini"]["api_key"]).strip()
+    except Exception:
+        pass
+    return os.environ.get("GEMINI_API_KEY", "").strip()
+
+
+GEMINI_KEY = get_gemini_api_key()
+GEMINI_READY = bool(GEMINI_KEY)
+
+
+def ask_gemini_clinical(user_question, chat_history):
+    """Panggil Gemini 2.5 Flash dengan konteks pesakit aktif secara langsung."""
+    if not GEMINI_READY:
+        q = user_question.lower()
+        if any(w in q for w in ["ph", "acid", "alkal", "hco3", "paco2", "co2"]):
+            ans = acid_base_msg
+        elif any(w in q for w in ["draw", "sample", "blood", "hour", "when"]):
+            ans = sampling_msg
+        elif any(w in q for w in ["pao2", "oxy", "p/f", "pf", "ards", "hypox"]):
+            ans = oxygenation_msg
+        elif any(w in q for w in ["shap", "vent", "fio2", "rr", "anfis"]):
+            ans = shap_vent_msg
+        elif any(w in q for w in ["shock", "hr", "heart", "hemo", "spo2"]):
+            ans = hemo_msg
+        else:
+            ans = f"{live_briefing} (Add GEMINI_API_KEY in Streamlit Secrets to unlock full conversational Gemini AI)."
+        return ans
+
+    try:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=GEMINI_KEY)
+
+        system_prompt = f"""You are Nex Clinical AI, an intelligent ICU clinical decision support copilot powered by Gemini inside a Fecal Peritonitis Arterial Blood Gas (ABG) Forecasting Dashboard (UiTM Pasir Gudang).
+
+ACTIVE PATIENT TELEMETRY (LIVE):
+- Patient ID: {detected_pid}
+- Demographics: Age {patient_record.get('age', 'Unknown')}, Sex {patient_record.get('gender', 'Unknown')}, Weight {patient_record.get('weight_kg', 'Unknown')} kg, Height {patient_record.get('height_cm', 'Unknown')} cm, Body Temp {patient_record.get('body_temp_c', 'Unknown')} °C
+- Hour 0 Baseline ABG: pH = {ph_0}, PaO2 = {pao2_0} mmHg, PaCO2 = {paco2_0} mmHg, HCO3- = {hco3_val} mmol/L
+- Current Vitals & Ventilator: HR = {hr} bpm, SpO2 = {spo2}%, RR = {rr} bpm, FiO2 = {fio2}%
+- Derived Clinical Indices: P/F Ratio = {pf_val if pf_val is not None else 'N/A'} mmHg, A-a Gradient = {aa_val if aa_val is not None else 'N/A'} mmHg, Shock Index = {si_val if si_val is not None else 'N/A'}
+- 24-Hour BiLSTM-Attention Forecast: PaO2 = {pao2_24h} mmHg, pH = {ph_24h}, PaCO2 = {paco2_24h} mmHg
+- SOPAVent 24h Mechanistic Simulation PaO2: {sopavent_trajectory[-1]} mmHg
+- Targeted Blood Draw Alert Hours: {', '.join(map(str, critical_sampling_hours)) if critical_sampling_hours else 'None (Stable within guardrails: PaO2 >= 70, pH 7.30-7.50, PaCO2 30-50)'}
+- Top SHAP Feature Driver: {top_feature} (impact {top_val})
+- ANFIS Fuzzy Surface Estimated PaO2 at current FiO2/RR: {est_surface_pao2} mmHg
+
+CLINICAL COMMUNICATION RULES:
+1. Respond naturally and concisely (2-4 sentences unless the clinician asks for a detailed breakdown) so it fits cleanly in a bedside clinical chat bubble and sounds natural when read aloud.
+2. Reply in the same language the clinician uses (English or Bahasa Melayu).
+3. Ground every number and physiological interpretation strictly in the active patient telemetry above.
+4. Provide actionable ICU clinical reasoning (e.g., Berlin ARDS severity, Henderson-Hasselbalch acid-base compensation, sepsis perfusion, ventilator FiO2/RR trade-offs) while reminding that final bedside decisions rest with the attending physician.
+5. Avoid heavy markdown formatting (no tables or headings); plain text or brief bold highlights only."""
+
+        contents = []
+        for turn in chat_history[-8:]:
+            role = "user" if turn["role"] == "user" else "model"
+            contents.append(
+                types.Content(role=role, parts=[types.Part.from_text(text=turn["text"])])
+            )
+        contents.append(
+            types.Content(role="user", parts=[types.Part.from_text(text=user_question)])
+        )
+
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt,
+                temperature=0.35,
+                max_output_tokens=300,
+            ),
+        )
+        reply_text = (response.text or "").strip()
+        return reply_text if reply_text else live_briefing
+    except Exception as e:
+        return f"Gemini connection note: {str(e)[:120]}. Fallback summary: {live_briefing}"
+
+
+# Hidden Streamlit Input Bridge (receives clinician messages from frosted-glass bubble)
+bridge_raw = st.text_input(
+    "nex_bridge_signal",
+    key="nex_bridge_input",
+    label_visibility="collapsed",
+)
+
+if detected_pid not in st.session_state.nex_chats_by_pid:
+    st.session_state.nex_chats_by_pid[detected_pid] = []
+
+patient_chat_history = st.session_state.nex_chats_by_pid[detected_pid]
+nex_just_replied = False
+
+if bridge_raw:
+    try:
+        payload_in = json.loads(bridge_raw)
+        msg_ts = int(payload_in.get("ts", 0))
+        user_q = str(payload_in.get("q", "")).strip()
+        if user_q and msg_ts > st.session_state.nex_last_ts:
+            st.session_state.nex_last_ts = msg_ts
+            ai_reply = ask_gemini_clinical(user_q, patient_chat_history)
+            patient_chat_history.append({"role": "user", "text": user_q})
+            patient_chat_history.append({"role": "assistant", "text": ai_reply})
+            st.session_state.nex_chats_by_pid[detected_pid] = patient_chat_history[-16:]
+            nex_just_replied = True
+    except Exception:
+        pass
+
 telemetry_payload = {
     "patient_id": detected_pid,
-    "pao2_24h": pao2_24h,
-    "ph_24h": ph_24h,
-    "paco2_24h": paco2_24h,
-    "hco3": hco3_val,
-    "pf_ratio": pf_val if pf_val is not None else "N/A",
-    "aa_gradient": aa_val if aa_val is not None else "N/A",
-    "shock_index": si_val if si_val is not None else "N/A",
-    "critical_hours": [str(h) for h in critical_sampling_hours],
-    "fio2": fio2,
-    "rr": rr,
-    "spo2": spo2,
-    "hr": hr,
-    "top_feature": top_feature,
-    "top_val": top_val,
     "is_alert": is_clinical_alert,
+    "gemini_ready": GEMINI_READY,
     "briefing": live_briefing,
-    "acid_base": acid_base_msg,
-    "oxygenation": oxygenation_msg,
-    "hemodynamics": hemo_msg,
-    "sampling": sampling_msg,
-    "shap_vent": shap_vent_msg,
+    "chat_history": patient_chat_history,
+    "auto_open": nex_just_replied,
 }
 telemetry_json = json.dumps(telemetry_payload)
 
@@ -1874,6 +1942,10 @@ floating_orb_script = """
             70% { box-shadow: 0 0 0 12px rgba(220, 38, 38, 0), 0 8px 24px rgba(15, 23, 42, 0.25); }
             100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0), 0 8px 24px rgba(15, 23, 42, 0.25); }
         }
+        @keyframes nexDotBlink {
+            0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+            40% { opacity: 1; transform: scale(1.15); }
+        }
         #nex-floating-root {
             position: fixed !important;
             bottom: 20px !important;
@@ -1888,14 +1960,13 @@ floating_orb_script = """
             pointer-events: none !important;
             font-family: -apple-system, BlinkMacSystemFont, 'IBM Plex Sans', sans-serif !important;
         }
-        /* iPhone / iOS Frosted Glass Bubble */
         .nex-bubble {
             pointer-events: auto !important;
             opacity: 0;
             transform: translateY(14px) scale(0.95);
             visibility: hidden;
-            max-width: 410px;
-            width: 90vw;
+            max-width: 430px;
+            width: 92vw;
             background: __BUBBLE_GLASS__;
             backdrop-filter: blur(28px) saturate(190%);
             -webkit-backdrop-filter: blur(28px) saturate(190%);
@@ -1925,6 +1996,19 @@ floating_orb_script = """
             margin-bottom: 9px;
             border-bottom: 1px solid __BUBBLE_BORDER__;
         }
+        .nex-gemini-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 10.5px;
+            font-weight: 600;
+            padding: 2px 7px;
+            border-radius: 999px;
+            margin-left: 6px;
+            background: __CHIP_GLASS__;
+            border: 1px solid __BUBBLE_BORDER__;
+            color: __ACCENT__;
+        }
         .nex-status-dot {
             display: inline-block;
             width: 8px;
@@ -1935,13 +2019,48 @@ floating_orb_script = """
             box-shadow: 0 0 8px ${telemetry.is_alert ? '__CRIT__' : '__OK__'};
         }
         .nex-response-area {
-            max-height: 150px;
+            max-height: 195px;
             overflow-y: auto;
-            font-size: 13px;
-            line-height: 1.52;
-            color: __BUBBLE_INK__;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding-right: 2px;
             margin-bottom: 11px;
         }
+        .nex-msg {
+            padding: 9px 12px;
+            border-radius: 14px;
+            font-size: 13px;
+            line-height: 1.48;
+            word-wrap: break-word;
+        }
+        .nex-msg.user {
+            align-self: flex-end;
+            max-width: 85%;
+            background: __USER_BG__;
+            border: 1px solid __BUBBLE_BORDER__;
+            color: __BUBBLE_INK__;
+            border-bottom-right-radius: 4px;
+        }
+        .nex-msg.ai {
+            align-self: flex-start;
+            max-width: 94%;
+            background: __AI_BG__;
+            border: 1px solid __BUBBLE_BORDER__;
+            color: __BUBBLE_INK__;
+            border-bottom-left-radius: 4px;
+        }
+        .nex-typing span {
+            display: inline-block;
+            width: 6px;
+            height: 6px;
+            margin: 0 2px;
+            border-radius: 50%;
+            background: __ACCENT__;
+            animation: nexDotBlink 1.2s infinite ease-in-out;
+        }
+        .nex-typing span:nth-child(2) { animation-delay: 0.2s; }
+        .nex-typing span:nth-child(3) { animation-delay: 0.4s; }
         .nex-chips {
             display: flex;
             flex-wrap: wrap;
@@ -2001,7 +2120,6 @@ floating_orb_script = """
             font-family: inherit;
             box-shadow: 0 2px 8px rgba(11, 110, 110, 0.25);
         }
-        /* iPhone Dynamic Island / Frosted Pill Button */
         .nex-btn {
             pointer-events: auto !important;
             position: relative;
@@ -2064,12 +2182,16 @@ floating_orb_script = """
         body.mode-phone .nex-btn.expanded { width: 158px; padding: 0 16px; }
     `;
 
+    const badgeText = telemetry.gemini_ready ? '✦ Gemini Live' : 'Local AI';
     const root = parentDoc.createElement('div');
     root.id = 'nex-floating-root';
     root.innerHTML = `
         <div id="nexBubbleBox" class="nex-bubble">
             <div class="nex-head">
-                <span><span class="nex-status-dot"></span>Nex Clinical AI · ${telemetry.patient_id}</span>
+                <div>
+                    <span class="nex-status-dot"></span>Nex Clinical AI · ${telemetry.patient_id}
+                    <span class="nex-gemini-badge">${badgeText}</span>
+                </div>
                 <div style="display:flex; align-items:center; gap:8px;">
                     <span id="nexMuteBtn" title="Toggle Voice" style="cursor:pointer; font-size:13px;">🔊</span>
                     <span id="nexCloseBtn" title="Close" style="cursor:pointer; padding:0 4px;">✕</span>
@@ -2077,15 +2199,15 @@ floating_orb_script = """
             </div>
             <div id="nexBubbleContent" class="nex-response-area"></div>
             <div class="nex-chips">
-                <button type="button" class="nex-chip" data-topic="acid_base">Acid-Base</button>
-                <button type="button" class="nex-chip" data-topic="sampling">Blood Draw</button>
-                <button type="button" class="nex-chip" data-topic="oxygenation">Oxygenation</button>
-                <button type="button" class="nex-chip" data-topic="shap_vent">SHAP & Vent</button>
-                <button type="button" class="nex-chip" data-topic="hemodynamics">Shock Index</button>
+                <button type="button" class="nex-chip" data-prompt="Assess the patient's 24-hour acid-base status and compensation.">Acid-Base</button>
+                <button type="button" class="nex-chip" data-prompt="When is the next targeted blood draw required and why?">Blood Draw</button>
+                <button type="button" class="nex-chip" data-prompt="Evaluate oxygenation, P/F ratio, and ARDS severity.">Oxygenation</button>
+                <button type="button" class="nex-chip" data-prompt="Explain the top SHAP driver and ventilator FiO2/RR impact.">SHAP & Vent</button>
+                <button type="button" class="nex-chip" data-prompt="Assess Shock Index and hemodynamic stability.">Shock Index</button>
             </div>
             <div class="nex-input-row">
-                <input id="nexQueryInput" class="nex-input" type="text" placeholder="Ask about pH, PaO₂, P/F, draw..." />
-                <button id="nexMicInputBtn" type="button" class="nex-mini-btn" title="Speak question" style="background:rgba(51,65,85,0.85);">🎙️</button>
+                <input id="nexQueryInput" class="nex-input" type="text" placeholder="Chat with Gemini about this patient..." />
+                <button id="nexMicInputBtn" type="button" class="nex-mini-btn" title="Speak to Gemini" style="background:rgba(51,65,85,0.85);">🎙️</button>
                 <button id="nexSendBtn" type="button" class="nex-mini-btn">Ask</button>
             </div>
         </div>
@@ -2114,10 +2236,21 @@ floating_orb_script = """
 
     let voiceEnabled = true;
 
+    function formatSafeHtml(text) {
+        const escaped = String(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+        return escaped
+            .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+            .replace(/\n/g, '<br>');
+    }
+
     function speak(text) {
         if (!voiceEnabled || !('speechSynthesis' in parentWin)) return;
         parentWin.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
+        const cleanSpeech = String(text).replace(/[*#_`]/g, '');
+        const utter = new SpeechSynthesisUtterance(cleanSpeech);
         utter.rate = 1.05;
         const voices = parentWin.speechSynthesis.getVoices();
         const uk = voices.find(v => v.lang === 'en-GB' || v.name.includes('UK') || v.name.includes('British'));
@@ -2125,36 +2258,73 @@ floating_orb_script = """
         parentWin.speechSynthesis.speak(utter);
     }
 
-    function respond(text) {
-        bubbleContent.innerText = text;
-        speak(text);
+    function renderChatMessages() {
+        bubbleContent.innerHTML = '';
+        const initialDiv = parentDoc.createElement('div');
+        initialDiv.className = 'nex-msg ai';
+        initialDiv.innerHTML = formatSafeHtml(telemetry.briefing);
+        bubbleContent.appendChild(initialDiv);
+
+        if (Array.isArray(telemetry.chat_history)) {
+            telemetry.chat_history.forEach(turn => {
+                const div = parentDoc.createElement('div');
+                div.className = 'nex-msg ' + (turn.role === 'user' ? 'user' : 'ai');
+                div.innerHTML = formatSafeHtml(turn.text);
+                bubbleContent.appendChild(div);
+            });
+        }
+        bubbleContent.scrollTop = bubbleContent.scrollHeight;
     }
 
-    function answerClinicalQuery(rawQ) {
-        const q = rawQ.toLowerCase().trim();
-        if (!q) return;
+    function sendToGeminiBridge(questionText) {
+        const cleanQ = String(questionText || '').trim();
+        if (!cleanQ) return;
 
-        if (q.includes('ph') || q.includes('acid') || q.includes('alkal') || q.includes('hco3') || q.includes('bicarb') || q.includes('paco2') || q.includes('co2')) {
-            respond(telemetry.acid_base);
-        } else if (q.includes('draw') || q.includes('sample') || q.includes('blood') || q.includes('hour') || q.includes('when') || q.includes('alert')) {
-            respond(telemetry.sampling);
-        } else if (q.includes('pao2') || q.includes('oxy') || q.includes('p/f') || q.includes('pf') || q.includes('ards') || q.includes('hypox') || q.includes('gradient')) {
-            respond(telemetry.oxygenation);
-        } else if (q.includes('shap') || q.includes('driver') || q.includes('fio2') || q.includes('vent') || q.includes('anfis') || q.includes('rr') || q.includes('sopavent')) {
-            respond(telemetry.shap_vent);
-        } else if (q.includes('shock') || q.includes('hr') || q.includes('heart') || q.includes('hemo') || q.includes('bp') || q.includes('spo2')) {
-            respond(telemetry.hemodynamics);
-        } else {
-            respond(
-                `For ${telemetry.patient_id}: 24h projected PaO₂ is ${telemetry.pao2_24h} mmHg, pH ${telemetry.ph_24h}, PaCO₂ ${telemetry.paco2_24h} mmHg (P/F ratio: ${telemetry.pf_ratio}). ${telemetry.sampling}`
-            );
+        // Papar mesej doktor + animasi menaip serta-merta
+        const userDiv = parentDoc.createElement('div');
+        userDiv.className = 'nex-msg user';
+        userDiv.innerHTML = formatSafeHtml(cleanQ);
+        bubbleContent.appendChild(userDiv);
+
+        const typingDiv = parentDoc.createElement('div');
+        typingDiv.className = 'nex-msg ai nex-typing';
+        typingDiv.innerHTML = '<span></span><span></span><span></span>';
+        bubbleContent.appendChild(typingDiv);
+        bubbleContent.scrollTop = bubbleContent.scrollHeight;
+
+        // Hantar ke Streamlit Python backend melalui hidden input bridge
+        const stInput = parentDoc.querySelector('input[aria-label="nex_bridge_signal"]');
+        if (stInput) {
+            const nativeSetter = Object.getOwnPropertyDescriptor(parentWin.HTMLInputElement.prototype, 'value').set;
+            nativeSetter.call(stInput, JSON.stringify({ q: cleanQ, ts: Date.now() }));
+            stInput.dispatchEvent(new Event('input', { bubbles: true }));
+            stInput.dispatchEvent(new Event('change', { bubbles: true }));
+            setTimeout(() => {
+                stInput.dispatchEvent(new KeyboardEvent('keydown', {
+                    key: 'Enter',
+                    code: 'Enter',
+                    keyCode: 13,
+                    which: 13,
+                    bubbles: true
+                }));
+            }, 30);
         }
     }
 
-    function openAssistant() {
+    function openAssistant(shouldSpeak) {
         btn.classList.add('expanded');
         bubbleBox.classList.add('open');
-        respond(telemetry.briefing);
+        renderChatMessages();
+        if (shouldSpeak) {
+            if (Array.isArray(telemetry.chat_history) && telemetry.chat_history.length > 0) {
+                const lastTurn = telemetry.chat_history[telemetry.chat_history.length - 1];
+                if (lastTurn.role === 'assistant') {
+                    speak(lastTurn.text);
+                    return;
+                }
+            }
+            speak(telemetry.briefing);
+        }
     }
 
     function closeAssistant() {
@@ -2165,9 +2335,15 @@ floating_orb_script = """
         }
     }
 
+    renderChatMessages();
+
+    if (telemetry.auto_open) {
+        openAssistant(true);
+    }
+
     btn.onclick = (e) => {
         e.stopPropagation();
-        openAssistant();
+        openAssistant(true);
     };
     bubbleBox.onclick = (e) => {
         e.stopPropagation();
@@ -2192,9 +2368,9 @@ floating_orb_script = """
     root.querySelectorAll('.nex-chip').forEach(chip => {
         chip.onclick = (e) => {
             e.stopPropagation();
-            const topic = chip.getAttribute('data-topic');
-            if (telemetry[topic]) {
-                respond(telemetry[topic]);
+            const promptText = chip.getAttribute('data-prompt');
+            if (promptText) {
+                sendToGeminiBridge(promptText);
             }
         };
     });
@@ -2202,14 +2378,16 @@ floating_orb_script = """
     if (sendBtn && queryInput) {
         sendBtn.onclick = (e) => {
             e.stopPropagation();
-            answerClinicalQuery(queryInput.value);
+            const q = queryInput.value;
             queryInput.value = '';
+            sendToGeminiBridge(q);
         };
         queryInput.onkeydown = (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                answerClinicalQuery(queryInput.value);
+                const q = queryInput.value;
                 queryInput.value = '';
+                sendToGeminiBridge(q);
             }
         };
     }
@@ -2226,8 +2404,8 @@ floating_orb_script = """
                 micInputBtn.innerText = '⏺️';
                 rec.onresult = (ev) => {
                     const transcript = ev.results[0][0].transcript;
-                    queryInput.value = transcript;
-                    answerClinicalQuery(transcript);
+                    queryInput.value = '';
+                    sendToGeminiBridge(transcript);
                 };
                 rec.onend = () => {
                     micInputBtn.innerText = '🎙️';
@@ -2249,5 +2427,5 @@ floating_orb_script = """
     parentDoc.addEventListener('click', parentWin._nexOutsideClickHandler);
 })();
 </script>
-""".replace("__TELEMETRY__", telemetry_json).replace("__BUBBLE_GLASS__", BUBBLE_GLASS_BG).replace("__BUBBLE_INK__", INK).replace("__BUBBLE_BORDER__", BUBBLE_GLASS_BORDER).replace("__BUBBLE_SHADOW__", BUBBLE_GLASS_SHADOW).replace("__BUBBLE_MUTED__", MUTED).replace("__CHIP_GLASS__", CHIP_GLASS_BG).replace("__ACCENT__", ACCENT_VAR).replace("__CRIT__", C_CRIT).replace("__OK__", C_OK)
+""".replace("__TELEMETRY__", telemetry_json).replace("__BUBBLE_GLASS__", BUBBLE_GLASS_BG).replace("__BUBBLE_INK__", INK).replace("__BUBBLE_BORDER__", BUBBLE_GLASS_BORDER).replace("__BUBBLE_SHADOW__", BUBBLE_GLASS_SHADOW).replace("__BUBBLE_MUTED__", MUTED).replace("__CHIP_GLASS__", CHIP_GLASS_BG).replace("__USER_BG__", USER_MSG_BG).replace("__AI_BG__", AI_MSG_BG).replace("__ACCENT__", ACCENT_VAR).replace("__CRIT__", C_CRIT).replace("__OK__", C_OK)
 components.html(floating_orb_script, height=0)
