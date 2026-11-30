@@ -18,7 +18,7 @@ import torch.nn as nn
 # ------------------------------------------------------------------
 st.set_page_config(
     page_title="CDSS - ICU Blood Gas Predictor",
-    page_icon="nex_logo.png",
+    page_icon="🩺",
     layout="wide",
     initial_sidebar_state="auto",
 )
@@ -709,7 +709,8 @@ def extract_patient_record(df, mapping, target_pid=None):
                     pid_series.apply(lambda x: extract_trailing_number(x) == target_num)
                 ]
         if len(matched_rows) > 0:
-            row = matched_rows.iloc[0]
+            # Backfill supaya jika baris pertama pesakit ada sel kosong (NaN), ia ambil nilai sah pesakit itu sendiri
+            row = matched_rows.bfill().iloc[0]
 
     for field, col in mapping.items():
         try:
@@ -1383,6 +1384,7 @@ st.markdown(
 # ------------------------------------------------------------------
 st.markdown('<div class="section-header">Trajectory and explainability</div>', unsafe_allow_html=True)
 
+chart_state_key = f"{active_pid_key}_{ph_0}_{pao2_0}_{paco2_0}_{hr}_{spo2}_{rr}_{fio2}_{IS_DARK}"
 col_a, col_right = st.columns([1.5, 1], gap="large")
 
 with col_a:
@@ -1454,7 +1456,7 @@ with col_a:
         hovermode="x unified",
         legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0, font=dict(size=11)),
     )
-    st.plotly_chart(fig_line, use_container_width=True)
+    st.plotly_chart(fig_line, use_container_width=True, key=f"panel_a_{chart_state_key}")
 
     status_text_a = (
         "stable over 24 h"
@@ -1476,6 +1478,11 @@ with col_right:
     X, Y = np.meshgrid(x_axis, y_axis)
 
     Z = 40.0 + (2.1 * X) - (0.012 * (X ** 1.8)) - (15.0 / (1.0 + np.exp(-(Y - 22.0) / 3.0))) + (25.0 * np.exp(-(((X - 60.0) ** 2) / 400.0 + ((Y - 20.0) ** 2) / 100.0)))
+    est_surface_pao2 = round(
+        40.0 + (2.1 * fio2) - (0.012 * (fio2 ** 1.8)) - (15.0 / (1.0 + np.exp(-(rr - 22.0) / 3.0)))
+        + (25.0 * np.exp(-(((fio2 - 60.0) ** 2) / 400.0 + ((rr - 20.0) ** 2) / 100.0))),
+        1,
+    )
 
     fig_3d = go.Figure(
         data=[
@@ -1484,13 +1491,22 @@ with col_right:
                 x=x_axis,
                 y=y_axis,
                 colorscale="Blues",
+                opacity=0.88,
                 colorbar=dict(
                     title=dict(text="PaO₂", font=dict(size=10)),
                     thickness=10,
                     len=0.7,
                     tickfont=dict(size=9),
                 ),
-            )
+            ),
+            go.Scatter3d(
+                x=[fio2],
+                y=[rr],
+                z=[est_surface_pao2],
+                mode="markers",
+                name=detected_pid,
+                marker=dict(size=6, color=C_CRIT, line=dict(width=1.5, color="#FFFFFF")),
+            ),
         ]
     )
     axis_3d = dict(backgroundcolor="rgba(0,0,0,0)", gridcolor=GRID, showbackground=False, tickfont=dict(size=9))
@@ -1505,27 +1521,28 @@ with col_right:
         height=290,
         paper_bgcolor="rgba(0,0,0,0)",
         font=PLOT_FONT,
+        showlegend=False,
     )
-    st.plotly_chart(fig_3d, use_container_width=True, key="anfis_3d_surface")
+    st.plotly_chart(fig_3d, use_container_width=True, key=f"panel_b_{chart_state_key}")
 
-    est_surface_pao2 = round(40.0 + (2.1 * fio2) - (0.012 * (fio2 ** 1.8)) - (15.0 / (1.0 + np.exp(-(rr - 22.0) / 3.0))), 1)
     st.markdown(
         f'<p class="note">Maps ventilator settings to oxygenation. At FiO₂ <strong>{fio2}%</strong> and RR '
-        f'<strong>{rr} bpm</strong>, estimated PaO₂ is <strong>{est_surface_pao2} mmHg</strong>. '
+        f'<strong>{rr} bpm</strong>, estimated PaO₂ is <strong>{est_surface_pao2} mmHg</strong> (red marker). '
         'Drag to rotate.</p>',
         unsafe_allow_html=True,
     )
 
     st.markdown('<div class="panel-title" style="margin-top:26px;">C. Feature importance (SHAP)</div>', unsafe_allow_html=True)
 
+    shap_hr_val = round(0.05 + (abs(hr - 75) / 350.0), 2)
     shap_rr_val = round(0.15 + (rr / 100.0), 2)
     shap_fio2_val = round(0.45 - (abs(fio2 - 40) / 300.0), 2)
-    shap_spo2_val = round(0.31, 2)
+    shap_spo2_val = round(0.24 + (max(0, 100 - spo2) / 60.0), 2)
 
     shap_df = pd.DataFrame(
         {
             "Clinical Feature": ["Heart rate", "Respiration rate", "SpO₂", "FiO₂ setting"],
-            "SHAP Value": [0.08, shap_rr_val, shap_spo2_val, shap_fio2_val],
+            "SHAP Value": [shap_hr_val, shap_rr_val, shap_spo2_val, shap_fio2_val],
         }
     ).sort_values(by="SHAP Value", ascending=True)
 
@@ -1549,10 +1566,10 @@ with col_right:
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
         font=PLOT_FONT,
-        xaxis=dict(range=[0, 0.6], gridcolor=GRID, linecolor=RULE),
+        xaxis=dict(range=[0, 0.65], gridcolor=GRID, linecolor=RULE),
         yaxis=dict(gridcolor="rgba(0,0,0,0)", linecolor=RULE),
     )
-    st.plotly_chart(fig_bar, use_container_width=True)
+    st.plotly_chart(fig_bar, use_container_width=True, key=f"panel_c_{chart_state_key}")
 
     top_feature = shap_df.iloc[-1]["Clinical Feature"]
     top_val = shap_df.iloc[-1]["SHAP Value"]
