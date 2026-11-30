@@ -20,6 +20,69 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="auto",  # Auto-sorok sidebar di phone/tablet, buka di desktop
 )
+import streamlit as st
+
+# 1. Tetapkan default tema (Dark Mode sebagai lalai)
+if "dark_mode" not in st.session_state:
+    st.session_state.dark_mode = True
+
+# 2. Butang Settings (Popover) di penjuru atas kanan
+col_spacer, col_settings = st.columns([8.5, 1.5])
+with col_settings:
+    with st.popover("⚙️ Settings", use_container_width=True):
+        st.markdown("**Paparan Antaramuka**")
+        st.session_state.dark_mode = st.toggle(
+            "🌙 Dark Mode", 
+            value=st.session_state.dark_mode
+        )
+
+# 3. Skema Warna Dinamik (Dark vs Light)
+if st.session_state.dark_mode:
+    bg_color = "#0B1120"
+    sidebar_bg = "#0F172A"
+    card_bg = "#131C31"
+    border_color = "#1E293B"
+    text_color = "#F8FAFC"
+    subtext_color = "#94A3B8"
+    plotly_template = "plotly_dark"
+else:
+    bg_color = "#F1F5F9"
+    sidebar_bg = "#FFFFFF"
+    card_bg = "#FFFFFF"
+    border_color = "#CBD5E1"
+    text_color = "#0F172A"
+    subtext_color = "#475569"
+    plotly_template = "plotly_white"
+
+# 4. Suntik CSS Dinamik ke Seluruh Aplikasi
+st.markdown(f"""
+<style>
+    /* Latar belakang utama & sidebar */
+    .stApp {{
+        background-color: {bg_color};
+        color: {text_color};
+        transition: background-color 0.3s ease, color 0.3s ease;
+    }}
+    section[data-testid="stSidebar"] {{
+        background-color: {sidebar_bg};
+        border-right: 1px solid {border_color};
+    }}
+    
+    /* Warna teks label & tajuk */
+    h1, h2, h3, h4, p, span, label {{
+        color: {text_color} !important;
+    }}
+    
+    /* Kad Metrik & Kotak Custom */
+    div[data-testid="stMetric"], .custom-card {{
+        background-color: {card_bg} !important;
+        border: 1px solid {border_color} !important;
+        border-radius: 12px;
+        padding: 14px;
+        transition: all 0.3s ease;
+    }}
+</style>
+""", unsafe_allow_html=True)
 
 KPA_TO_MMHG = 7.50062
 
