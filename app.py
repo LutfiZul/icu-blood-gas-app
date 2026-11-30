@@ -1,4 +1,3 @@
-import base64
 from datetime import datetime
 import json
 import os
@@ -7,13 +6,14 @@ import joblib
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 import streamlit.components.v1 as components
 import torch
 import torch.nn as nn
 
 # ------------------------------------------------------------------
-# 1. PAGE SETUP & THEME STYLING
+# 1. PAGE SETUP & THEME
 # ------------------------------------------------------------------
 st.set_page_config(
     page_title="CDSS - ICU Blood Gas Predictor",
@@ -24,357 +24,149 @@ st.set_page_config(
 
 KPA_TO_MMHG = 7.50062
 
-
-def get_base64_image(image_path):
-    try:
-        with open(image_path, "rb") as f:
-            return base64.b64encode(f.read()).decode()
-    except FileNotFoundError:
-        return None
-
-
-bg_img = None
-for path in [
-    "Background.jpg",
-    "background.jpg",
-    "./Background.jpg",
-    "assets/Background.jpg",
-    "static/Background.jpg",
-]:
-    bg_img = get_base64_image(path)
-    if bg_img:
-        break
-
-bg_css = ""
-if bg_img:
-    bg_css = f"""
-    .stApp {{
-        background-image: 
-            linear-gradient(rgba(15, 23, 42, 0.85), rgba(15, 23, 42, 0.90)),
-            url("data:image/jpeg;base64,{bg_img}");
-        background-size: cover;
-        background-position: center;
-        background-attachment: fixed;
-    }}
-    """
-else:
-    bg_css = ".stApp { background: linear-gradient(180deg, #0F172A 0%, #1E293B 100%); }"
+# Palette
+INK = "#17233A"
+MUTED = "#5B6779"
+RULE = "#D9DFE6"
+GRID = "#E7EBF0"
+C_PAO2 = "#1D4E89"
+C_SIM = "#8A94A6"
+C_PH = "#0B6E6E"
+C_PACO2 = "#B54708"
+C_OK = "#1F7A4D"
+C_CRIT = "#B42318"
+PLOT_FONT = dict(family="IBM Plex Sans, sans-serif", color=INK, size=12)
 
 st.markdown(
-    f"""
+    """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
-    html, body, [class*="css"] {{ font-family: 'Inter', sans-serif; }}
-    
-    {bg_css}
-    
-    .main .block-container {{
-        background: rgba(15, 23, 42, 0.55);
-        backdrop-filter: blur(8px);
-        border-radius: 18px;
-        padding: 2rem 2.5rem;
-        margin-top: 1rem;
-        border: 1px solid rgba(96, 165, 250, 0.15);
-    }}
-    
-    .header-box {{
-        background: linear-gradient(135deg, #1E3A8A 0%, #3B82F6 50%, #1E40AF 100%);
-        background-size: 200% 200%;
-        animation: gradientShift 8s ease infinite;
-        padding: 25px;
-        border-radius: 14px;
-        color: white;
-        text-align: center;
-        margin-bottom: 25px;
-        box-shadow: 0 8px 25px rgba(30, 58, 138, 0.4);
-    }}
-    @keyframes gradientShift {{
-        0% {{ background-position: 0% 50%; }}
-        50% {{ background-position: 100% 50%; }}
-        100% {{ background-position: 0% 50%; }}
-    }}
-    .main-title {{ font-size: 26px; font-weight: 800; margin: 0; }}
-    .sub-title {{ font-size: 13px; opacity: 0.9; margin-top: 6px; }}
-    
-    .metric-card {{
-        background: linear-gradient(135deg, rgba(59, 130, 246, 0.20) 0%, rgba(30, 58, 138, 0.30) 100%);
-        backdrop-filter: blur(14px);
-        padding: 20px;
-        border-radius: 14px;
-        border: 1px solid rgba(96, 165, 250, 0.30);
-        border-left: 4px solid #3B82F6;
-        box-shadow: 0 4px 20px rgba(30, 58, 138, 0.25);
-    }}
-    .metric-label {{ font-size: 11px; color: #93C5FD; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; }}
-    .metric-value {{ font-size: 30px; font-weight: 800; color: #DBEAFE; margin: 8px 0; }}
-    .metric-unit {{ font-size: 14px; color: #93C5FD; }}
-    .metric-delta-pos {{ color: #6EE7B7; font-size: 12px; font-weight: 600; }}
-    .metric-delta-neg {{ color: #FCA5A5; font-size: 12px; font-weight: 600; }}
-    
-    .status-stable {{
-        background: linear-gradient(135deg, rgba(16, 185, 129, 0.20) 0%, rgba(5, 150, 105, 0.15) 100%);
-        backdrop-filter: blur(12px);
-        border: 1px solid rgba(16, 185, 129, 0.4);
-        border-left: 4px solid #10B981;
-        padding: 16px 20px;
-        border-radius: 12px;
-        color: #A7F3D0;
-        font-weight: 600;
-        font-size: 14px;
-    }}
-    .status-warning {{
-        background: linear-gradient(135deg, rgba(245, 158, 11, 0.20) 0%, rgba(217, 119, 6, 0.15) 100%);
-        backdrop-filter: blur(12px);
-        border: 1px solid rgba(245, 158, 11, 0.4);
-        border-left: 4px solid #F59E0B;
-        padding: 16px 20px;
-        border-radius: 12px;
-        color: #FDE68A;
-        font-weight: 600;
-        font-size: 14px;
-    }}
-    
-    .section-header {{
-        font-size: 16px;
-        font-weight: 700;
-        color: #93C5FD;
-        padding: 10px 0;
-        border-bottom: 2px solid rgba(59, 130, 246, 0.3);
-        margin-bottom: 20px;
-        margin-top: 10px;
-        display: inline-block;
-    }}
-    
-    .patient-info-card {{
-        background: linear-gradient(135deg, rgba(16, 185, 129, 0.15) 0%, rgba(5, 150, 105, 0.10) 100%);
-        backdrop-filter: blur(12px);
-        border: 1px solid rgba(16, 185, 129, 0.35);
-        border-radius: 12px;
-        padding: 16px 20px;
-        margin-bottom: 20px;
-    }}
-    .patient-info-grid {{
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-        gap: 12px;
-        margin-top: 10px;
-    }}
-    .patient-info-item {{
-        background: rgba(15, 23, 42, 0.5);
-        border-radius: 8px;
-        padding: 10px 12px;
-        border-left: 3px solid #10B981;
-    }}
-    .patient-info-label {{ font-size: 10px; color: #6EE7B7; font-weight: 600; text-transform: uppercase; }}
-    .patient-info-value {{ font-size: 16px; color: #F0FDF4; font-weight: 700; margin-top: 2px; }}
-    
-    section[data-testid="stSidebar"] {{
-        background: linear-gradient(180deg, rgba(15, 23, 42, 0.95) 0%, rgba(30, 58, 138, 0.85) 100%);
-        border-right: 1px solid rgba(59, 130, 246, 0.25);
-    }}
-    section[data-testid="stSidebar"] .stMarkdown h2 {{ color: #93C5FD; font-weight: 700; }}
-    
-    .stTable table {{
-        border-radius: 12px;
-        overflow: hidden;
-        border: 1px solid rgba(59, 130, 246, 0.25);
-        background: rgba(15, 23, 42, 0.5);
-        font-size: 13px;
-    }}
-    .stTable thead th {{
-        background: linear-gradient(135deg, rgba(30, 58, 138, 0.8) 0%, rgba(59, 130, 246, 0.6) 100%);
-        color: #DBEAFE;
-        font-weight: 600;
-        padding: 14px 16px;
-        font-size: 12px;
-    }}
-    .stTable tbody td {{ padding: 12px 16px; color: #CBD5E1; }}
-    
-    .custom-divider {{
-        height: 1px;
-        background: linear-gradient(90deg, transparent, rgba(96, 165, 250, 0.4), transparent);
-        margin: 35px 0;
-    }}
-    .footer {{
-        text-align: center;
-        padding: 20px;
-        color: #94A3B8;
-        font-size: 12px;
-        margin-top: 30px;
-        margin-bottom: 90px;
-        border-top: 1px solid rgba(59, 130, 246, 0.2);
-    }}
-    
-    .upload-status-box {{
-        padding: 14px 18px;
-        border-radius: 12px;
-        margin-top: 12px;
-        font-weight: 600;
-        font-size: 13px;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        animation: slideIn 0.4s ease;
-    }}
-    .upload-success {{
-        background: linear-gradient(135deg, rgba(16, 185, 129, 0.25) 0%, rgba(5, 150, 105, 0.20) 100%);
-        border: 1px solid rgba(16, 185, 129, 0.5);
-        border-left: 4px solid #10B981;
-        color: #A7F3D0;
-        box-shadow: 0 0 20px rgba(16, 185, 129, 0.3);
-    }}
-    .upload-error {{
-        background: linear-gradient(135deg, rgba(239, 68, 68, 0.25) 0%, rgba(185, 28, 28, 0.20) 100%);
-        border: 1px solid rgba(239, 68, 68, 0.5);
-        border-left: 4px solid #EF4444;
-        color: #FCA5A5;
-        box-shadow: 0 0 20px rgba(239, 68, 68, 0.3);
-        animation: shake 0.5s ease;
-    }}
-    .upload-loading {{
-        background: linear-gradient(135deg, rgba(59, 130, 246, 0.25) 0%, rgba(37, 99, 235, 0.20) 100%);
-        border: 1px solid rgba(59, 130, 246, 0.5);
-        border-left: 4px solid #3B82F6;
-        color: #93C5FD;
-    }}
-    
-    @keyframes slideIn {{
-        from {{ opacity: 0; transform: translateX(-20px); }}
-        to {{ opacity: 1; transform: translateX(0); }}
-    }}
-    @keyframes shake {{
-        0%, 100% {{ transform: translateX(0); }}
-        10%, 30%, 50%, 70%, 90% {{ transform: translateX(-8px); }}
-        20%, 40%, 60%, 80% {{ transform: translateX(8px); }}
-    }}
-    @keyframes checkmark {{
-        0% {{ transform: scale(0) rotate(-45deg); opacity: 0; }}
-        50% {{ transform: scale(1.3) rotate(-45deg); opacity: 1; }}
-        100% {{ transform: scale(1) rotate(-45deg); opacity: 1; }}
-    }}
-    .checkmark-icon {{
-        display: inline-block;
-        width: 18px;
-        height: 18px;
-        border-bottom: 3px solid currentColor;
-        border-right: 3px solid currentColor;
-        transform: rotate(-45deg);
-        animation: checkmark 0.5s ease;
-    }}
-    .error-icon {{
-        display: inline-block;
-        font-size: 20px;
-        animation: shake 0.5s ease;
-    }}
-    .spinner {{
-        display: inline-block;
-        width: 16px;
-        height: 16px;
-        border: 3px solid rgba(147, 197, 253, 0.3);
-        border-top-color: #93C5FD;
-        border-radius: 50%;
-        animation: spin 0.8s linear infinite;
-    }}
-    @keyframes spin {{
-        to {{ transform: rotate(360deg); }}
-    }}
-    .fade-in {{
-        animation: fadeIn 0.6s ease;
-    }}
-    @keyframes fadeIn {{
-        from {{ opacity: 0; transform: translateY(10px); }}
-        to {{ opacity: 1; transform: translateY(0); }}
-    }}
+    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+    :root {
+        --bg: #F4F6F8;
+        --surface: #FFFFFF;
+        --ink: #17233A;
+        --muted: #5B6779;
+        --rule: #D9DFE6;
+        --accent: #0B6E6E;
+        --ok: #1F7A4D;
+        --ok-bg: #EDF6F0;
+        --warn: #B54708;
+        --crit: #B42318;
+        --crit-bg: #FDF0EE;
+    }
+
+    html, body, [class*="css"], .stApp {
+        font-family: 'IBM Plex Sans', sans-serif;
+        color: var(--ink);
+    }
+    .stApp { background: var(--bg); }
+    .main .block-container {
+        max-width: 1280px;
+        padding: 2.2rem 2.5rem 6rem 2.5rem;
+    }
+    #MainMenu, footer { visibility: hidden; }
+
+    /* Page title */
+    .app-title { margin: 0 0 22px 0; padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
+    .app-title h1 { font-size: 24px; font-weight: 600; margin: 0; padding: 0; letter-spacing: -0.2px; }
+    .app-title p { font-size: 13px; color: var(--muted); margin: 6px 0 0 0; }
+
+    /* Section headings */
+    .section-header {
+        font-size: 17px; font-weight: 600; margin: 34px 0 14px 0;
+        padding-bottom: 8px; border-bottom: 1px solid var(--rule);
+    }
+    .panel-title { font-size: 14px; font-weight: 600; margin: 0 0 6px 0; }
+    .note { font-size: 12.5px; line-height: 1.55; color: var(--muted); margin: 8px 0 0 0; }
+    .note strong { color: var(--ink); font-weight: 600; }
+
+    /* Patient bar */
+    .patient-bar {
+        display: flex; flex-wrap: wrap; background: var(--surface);
+        border: 1px solid var(--rule); border-radius: 6px; margin-bottom: 18px;
+    }
+    .patient-bar .item { padding: 10px 20px; border-right: 1px solid var(--rule); flex: 1 1 120px; }
+    .patient-bar .item:last-child { border-right: none; }
+    .patient-bar .k { font-size: 12px; color: var(--muted); }
+    .patient-bar .v { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    /* Sampling decision */
+    .decision { border-left: 4px solid; border-radius: 4px; padding: 14px 18px; margin-bottom: 18px; }
+    .decision .t { font-size: 16px; font-weight: 600; }
+    .decision .d { font-size: 13px; color: var(--muted); margin-top: 3px; }
+    .decision.ok { border-color: var(--ok); background: var(--ok-bg); }
+    .decision.ok .t { color: var(--ok); }
+    .decision.alert { border-color: var(--crit); background: var(--crit-bg); }
+    .decision.alert .t { color: var(--crit); }
+
+    /* Readout strips */
+    .readouts {
+        display: grid; background: var(--surface);
+        border: 1px solid var(--rule); border-radius: 6px; margin-bottom: 14px;
+    }
+    .readouts.c3 { grid-template-columns: repeat(3, 1fr); }
+    .readouts.c5 { grid-template-columns: repeat(5, 1fr); }
+    .cell { padding: 16px 20px; border-right: 1px solid var(--rule); }
+    .cell:last-child { border-right: none; }
+    .cell-label { font-size: 13px; color: var(--muted); }
+    .cell-value { font-size: 32px; font-weight: 500; line-height: 1.15; margin: 4px 0 2px 0; font-variant-numeric: tabular-nums; }
+    .cell-unit { font-size: 14px; color: var(--muted); font-weight: 400; }
+    .cell-foot { font-size: 12.5px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+    .readouts.c5 .cell { padding: 12px 16px; }
+    .readouts.c5 .cell-value { font-size: 21px; }
+    .good { color: var(--ok); font-weight: 600; }
+    .bad { color: var(--crit); font-weight: 600; }
+    @media (max-width: 900px) {
+        .readouts.c3, .readouts.c5 { grid-template-columns: 1fr 1fr; }
+        .cell { border-bottom: 1px solid var(--rule); }
+    }
+
+    /* Sidebar */
+    section[data-testid="stSidebar"] { background: var(--surface); border-right: 1px solid var(--rule); }
+    .side-h { font-size: 14px; font-weight: 600; margin: 20px 0 8px 0; color: var(--ink); }
+    .side-note { font-size: 12.5px; padding: 9px 12px; border-radius: 4px; margin-top: 10px; border-left: 3px solid; line-height: 1.45; }
+    .side-note.ok { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+    .side-note.err { background: var(--crit-bg); border-color: var(--crit); color: var(--crit); }
+    .side-note.info { background: #EEF3F8; border-color: #1D4E89; color: #1D4E89; }
+
+    /* Table */
+    [data-testid="stTable"] table { border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); font-size: 13.5px; }
+    [data-testid="stTable"] thead th { background: #EEF1F5; color: var(--ink); font-weight: 600; border-bottom: 1px solid var(--rule); }
+    [data-testid="stTable"] td, [data-testid="stTable"] th { padding: 10px 14px; border-color: var(--rule); font-variant-numeric: tabular-nums; }
+
+    .footer { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 40px; padding-top: 14px; border-top: 1px solid var(--rule); }
     </style>
 """,
     unsafe_allow_html=True,
 )
 
 
-def show_upload_success(message="File uploaded successfully!"):
-    st.sidebar.markdown(
-        f"""
-        <div class="upload-status-box upload-success">
-            <span class="checkmark-icon"></span>
-            <span>{message}</span>
-        </div>
-    """,
-        unsafe_allow_html=True,
-    )
-    components.html(
-        """
-    <script>
-    (function() {
-        const parent = window.parent.document;
-        const old = parent.getElementById('success-particles');
-        if (old) old.remove();
-        
-        const container = parent.createElement('div');
-        container.id = 'success-particles';
-        container.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:99999;';
-        parent.body.appendChild(container);
-        
-        for (let i = 0; i < 30; i++) {
-            const p = parent.createElement('div');
-            const colors = ['#10B981', '#34D399', '#6EE7B7', '#3B82F6', '#60A5FA'];
-            p.style.cssText = `
-                position: absolute;
-                width: 8px; height: 8px;
-                background: ${colors[Math.floor(Math.random() * colors.length)]};
-                border-radius: 50%;
-                left: 20%; top: 30%;
-                opacity: 1;
-                transition: all 1.5s cubic-bezier(0.4, 0, 0.2, 1);
-            `;
-            container.appendChild(p);
-            
-            setTimeout(() => {
-                const angle = Math.random() * Math.PI * 2;
-                const distance = 100 + Math.random() * 200;
-                p.style.left = (20 + Math.cos(angle) * distance / 10) + '%';
-                p.style.top = (30 + Math.sin(angle) * distance / 10) + '%';
-                p.style.opacity = '0';
-                p.style.transform = 'scale(0)';
-            }, 50);
-        }
-        
-        setTimeout(() => container.remove(), 2000);
-    })();
-    </script>
-    """,
-        height=0,
-    )
+def side_h(text):
+    st.sidebar.markdown(f'<div class="side-h">{text}</div>', unsafe_allow_html=True)
 
 
-def show_upload_error(message="Upload failed!"):
-    st.sidebar.markdown(
-        f"""
-        <div class="upload-status-box upload-error">
-            <span class="error-icon">❌</span>
-            <span>{message}</span>
-        </div>
-    """,
-        unsafe_allow_html=True,
-    )
+def side_note(message, kind="info"):
+    st.sidebar.markdown(f'<div class="side-note {kind}">{message}</div>', unsafe_allow_html=True)
+
+
+def show_upload_success(message="File uploaded."):
+    side_note(message, "ok")
+
+
+def show_upload_error(message="Upload failed."):
+    side_note(message, "err")
 
 
 def show_upload_loading(message="Processing..."):
-    st.sidebar.markdown(
-        f"""
-        <div class="upload-status-box upload-loading">
-            <span class="spinner"></span>
-            <span>{message}</span>
-        </div>
-    """,
-        unsafe_allow_html=True,
-    )
+    side_note(message, "info")
 
 
 st.markdown(
     """
-    <div class="header-box">
-        <div class="main-title">🩺 CLINICAL DECISION SUPPORT SYSTEM (CDSS) DASHBOARD</div>
-        <div class="sub-title">Faculty of Electrical Engineering, UiTM Pasir Gudang | Fecal Peritonitis ABG Forecasting Framework (2017 Cohort)</div>
+    <div class="app-title">
+        <h1>ICU blood gas forecast</h1>
+        <p>Fecal peritonitis ABG forecasting framework, 2017 cohort. Faculty of Electrical Engineering, UiTM Pasir Gudang.</p>
     </div>
 """,
     unsafe_allow_html=True,
@@ -752,25 +544,25 @@ if "conversion_notes" not in st.session_state:
 # ------------------------------------------------------------------
 # 6. SIDEBAR - SEARCH PATIENT REGISTRY
 # ------------------------------------------------------------------
-st.sidebar.markdown("## 🔍 Patient Registry")
+side_h("Patient registry")
 if CLOUD_ENABLED:
-    st.sidebar.caption("☁️ Connected to BigQuery (2017 Cohort)")
+    st.sidebar.caption("Connected to BigQuery (2017 cohort)")
 else:
-    st.sidebar.caption("⚠️ Offline mode (Local CSV Search Active)")
+    st.sidebar.caption("Offline mode: searching the uploaded file only")
     if bq_err_msg:
-        with st.sidebar.expander("ℹ️ Offline Diagnosis"):
+        with st.sidebar.expander("Why is it offline?"):
             st.caption(bq_err_msg)
 
 search_q = st.sidebar.text_input(
-    "Search Patient ID / Number",
+    "Search patient ID or number",
     value=st.session_state.search_query,
     placeholder="ICU-FP17-005 or 1003",
     key="search_box",
 )
 
-col_s1, col_s2 = st.sidebar.columns([3, 1])
+col_s1, col_s2 = st.sidebar.columns([2, 1])
 with col_s1:
-    if st.button("🔎 Search", use_container_width=True):
+    if st.button("Search", use_container_width=True):
         sq = search_q.strip()
         digits = "".join(filter(str.isdigit, sq))
         if digits and not sq.startswith("ICU-FP17-"):
@@ -788,7 +580,7 @@ with col_s1:
         st.rerun()
 
 with col_s2:
-    if st.button("📋", use_container_width=True):
+    if st.button("Reset", use_container_width=True):
         st.session_state.search_query = ""
         st.session_state.selected_csv_pid = None
         st.rerun()
@@ -797,7 +589,7 @@ if CLOUD_ENABLED:
     with st.spinner("Querying cloud records..."):
         results = search_patients(st.session_state.search_query, limit=50)
     if len(results) > 0:
-        st.sidebar.caption(f"Found **{len(results)}** patient(s) in Cloud")
+        st.sidebar.caption(f"{len(results)} patient(s) found in cloud")
         options = []
         for _, row in results.iterrows():
             pid = row["patient_id"]
@@ -805,50 +597,47 @@ if CLOUD_ENABLED:
             age = f"{int(row['age'])}" if pd.notna(row.get("age")) else "?"
             g = row.get("gender") or "?"
             last = str(row["last_seen"])[:10]
-            options.append(f"👤 {pid} · {age}{g} · {n} rec · {last}")
-        picked = st.sidebar.radio("Select Cloud Patient:", options, key="patient_picker")
+            options.append(f"{pid} | {age}{g} | {n} rec | {last}")
+        picked = st.sidebar.radio("Select cloud patient", options, key="patient_picker")
         if picked:
-            selected_pid = picked.split(" · ")[0].replace("👤 ", "").strip()
+            selected_pid = picked.split(" | ")[0].strip()
             c1, c2 = st.sidebar.columns(2)
             with c1:
-                if st.button("📥 Load", use_container_width=True, type="primary"):
+                if st.button("Load", use_container_width=True, type="primary"):
                     rec = get_patient_latest(selected_pid)
                     if rec:
                         st.session_state.active_patient = rec
                         st.session_state.selected_csv_pid = selected_pid
                         st.rerun()
                     else:
-                        st.sidebar.error("Patient record not found")
+                        side_note("Patient record not found.", "err")
             with c2:
-                if st.button("🗑️ Del", use_container_width=True):
+                if st.button("Delete", use_container_width=True):
                     ok, msg = delete_patient_records(selected_pid)
                     if ok:
-                        st.sidebar.success(f"Deleted {selected_pid}")
+                        side_note(f"Deleted {selected_pid}.", "ok")
                         st.rerun()
                     else:
-                        st.sidebar.error(msg)
+                        side_note(msg, "err")
     else:
         if st.session_state.search_query:
-            st.sidebar.caption("Not found in BigQuery (Checking uploaded CSV file)")
+            st.sidebar.caption("Not found in BigQuery. Checking the uploaded file.")
         else:
-            st.sidebar.info("No cloud patient records found")
+            st.sidebar.caption("No cloud patient records yet.")
 
 if st.session_state.active_patient is not None:
-    st.sidebar.markdown("---")
     pid_active = st.session_state.active_patient.get("patient_id", "?")
-    st.sidebar.success(f"✅ Active Record: `{pid_active}`")
-    if st.sidebar.button("✖ Clear Selection", use_container_width=True):
+    side_note(f"Active record: <strong>{pid_active}</strong>", "ok")
+    if st.sidebar.button("Clear selection", use_container_width=True):
         st.session_state.active_patient = None
         st.rerun()
-
-st.sidebar.markdown("---")
 
 # ------------------------------------------------------------------
 # 7. SIDEBAR - UPLOAD NEW RECORD
 # ------------------------------------------------------------------
-st.sidebar.markdown("## 📁 Upload New Record")
+side_h("Upload record")
 uploaded_file = st.sidebar.file_uploader(
-    "Choose CSV/XLSX (2017 Cohort)",
+    "CSV or Excel file (2017 cohort)",
     type=["csv", "xlsx", "xls"],
     key="upload_widget",
 )
@@ -875,7 +664,7 @@ derived_metrics = {}
 
 if uploaded_file is not None:
     try:
-        with st.spinner("Parsing telemetry data..."):
+        with st.spinner("Reading file..."):
             df_up = (
                 pd.read_csv(uploaded_file)
                 if uploaded_file.name.lower().endswith(".csv")
@@ -905,7 +694,7 @@ if uploaded_file is not None:
                 default_idx = all_csv_pids.index(target_pid)
 
             chosen_csv_pid = st.sidebar.selectbox(
-                f"👥 Select Patient from CSV ({len(all_csv_pids)} found):",
+                f"Patient in file ({len(all_csv_pids)} found)",
                 all_csv_pids,
                 index=default_idx,
                 key="csv_pid_selector",
@@ -931,17 +720,16 @@ if uploaded_file is not None:
             )
 
         st.session_state.upload_status = "success"
-        unit_note = " (kPa➜mmHg converted)" if patient_record.get("_kpa_converted") else ""
-        st.session_state.upload_message = f"Loaded {len(df_up)} rows · {len(matched)} fields{unit_note}"
+        unit_note = " (kPa converted to mmHg)" if patient_record.get("_kpa_converted") else ""
+        st.session_state.upload_message = f"Loaded {len(df_up)} rows, {len(matched)} fields matched{unit_note}"
         show_upload_success(st.session_state.upload_message)
 
-        with st.sidebar.expander(f"🔍 Detected Telemetry Fields ({len(matched)})"):
-            for f in sorted(matched):
-                st.markdown(f"✅ `{f}`")
+        with st.sidebar.expander(f"Matched fields ({len(matched)})"):
+            st.markdown(", ".join(f"`{f}`" for f in sorted(matched)))
 
     except Exception as e:
         st.session_state.upload_status = "error"
-        st.session_state.upload_message = f"Parse error: {str(e)[:80]}"
+        st.session_state.upload_message = f"Could not read the file: {str(e)[:80]}"
         show_upload_error(st.session_state.upload_message)
 
 elif st.session_state.active_patient is not None:
@@ -989,21 +777,21 @@ if st.session_state.current_active_pid != detected_pid:
 
 if patient_record and (patient_record.get("patient_id") or patient_record.get("age")):
     pid = patient_record.get("patient_id") or "—"
-    st.sidebar.markdown("### 👤 Patient Summary")
+    side_h("Patient summary")
     st.sidebar.markdown(
         f"""
     - **ID:** `{pid}`
-    - **Age/Sex:** {patient_record.get('age', '—')} / {patient_record.get('gender', '—')}
+    - **Age / sex:** {patient_record.get('age', '—')} / {patient_record.get('gender', '—')}
     - **Weight:** {patient_record.get('weight_kg', '—')} kg
     - **Height:** {patient_record.get('height_cm', '—')} cm
-    - **Body Temp:** {patient_record.get('body_temp_c', '—')} °C
+    - **Body temp:** {patient_record.get('body_temp_c', '—')} °C
     """
     )
 
 # ------------------------------------------------------------------
 # 8. BASELINE ABG & VENTILATOR INPUTS
 # ------------------------------------------------------------------
-st.sidebar.markdown("## 🩸 Baseline ABG (Hour 0)")
+side_h("Baseline ABG (hour 0)")
 active_pid_key = detected_pid
 
 ph_0 = st.sidebar.number_input("Baseline pH", 6.50, 7.80, float(defaults["ph_0"]), 0.01, key=f"in_ph_{active_pid_key}")
@@ -1011,8 +799,7 @@ pao2_0 = st.sidebar.number_input("Baseline PaO2 (mmHg)", 1.0, 400.0, float(defau
 paco2_0 = st.sidebar.number_input("Baseline PaCO2 (mmHg)", 1.0, 150.0, float(defaults["paco2_0"]), 1.0, key=f"in_paco2_{active_pid_key}")
 hco3_0 = st.sidebar.number_input("Baseline HCO3 (mmol/L)", 1.0, 60.0, float(defaults["hco3_0"]), 0.1, key=f"in_hco3_{active_pid_key}")
 
-st.sidebar.markdown("---")
-st.sidebar.markdown("## 🎛️ Model Inputs & Vitals")
+side_h("Vitals and ventilator settings")
 
 
 def synced_input(label, min_val, max_val, default, step, key_prefix):
@@ -1047,13 +834,12 @@ def synced_input(label, min_val, max_val, default, step, key_prefix):
     return val
 
 
-hr = synced_input("Heart Rate (HR - BPM)", 40, 160, defaults["hr"], 1, "hr")
+hr = synced_input("Heart rate (bpm)", 40, 160, defaults["hr"], 1, "hr")
 spo2 = synced_input("SpO2 (%)", 70, 100, defaults["spo2"], 1, "spo2")
-rr = synced_input("Respiration Rate (RR)", 8, 40, defaults["rr"], 1, "rr")
+rr = synced_input("Respiration rate (breaths/min)", 8, 40, defaults["rr"], 1, "rr")
 fio2 = synced_input("FiO2 (%)", 21, 100, defaults["fio2"], 1, "fio2")
 
-st.sidebar.markdown("---")
-st.sidebar.info("🎯 **Goal:** Reduce routine invasive blood sampling from 8×/day down to targeted draws only.")
+st.sidebar.caption("Goal: replace routine blood sampling (8 per day) with targeted draws only.")
 
 
 # ------------------------------------------------------------------
@@ -1165,17 +951,16 @@ derived_metrics = compute_derived_abg(live_record_for_derived)
 # 10. CLOUD SYNC SECTION
 # ------------------------------------------------------------------
 if CLOUD_ENABLED and (uploaded_file is not None or st.session_state.active_patient is not None):
-    st.sidebar.markdown("---")
-    st.sidebar.markdown("## ☁️ Cloud Sync (2017 Cohort)")
+    side_h("Cloud sync")
     save_pid = st.sidebar.text_input(
         "Patient ID",
         value=str(patient_record.get("patient_id") or "ICU-FP17-001"),
         placeholder="ICU-FP17-001",
         key=f"save_pid_{active_pid_key}",
     )
-    if st.sidebar.button("💾 Save to BigQuery", use_container_width=True, type="primary"):
+    if st.sidebar.button("Save to BigQuery", use_container_width=True, type="primary"):
         if not save_pid.strip():
-            show_upload_error("Patient ID is required!")
+            show_upload_error("Patient ID is required.")
         else:
             bq_record = {
                 "upload_timestamp": datetime.utcnow().isoformat() + "Z",
@@ -1218,11 +1003,11 @@ if CLOUD_ENABLED and (uploaded_file is not None or st.session_state.active_patie
                 show_upload_error(f"Save failed: {msg[:60]}")
 
 # ------------------------------------------------------------------
-# 11. UNIT CONVERSION NOTICES & PATIENT BANNER
+# 11. UNIT CONVERSION NOTICES & PATIENT BAR
 # ------------------------------------------------------------------
 if st.session_state.get("conversion_notes"):
     for note in st.session_state.conversion_notes:
-        st.warning(f"🔄 **Automatic Unit Conversion:** {note}", icon="⚠️")
+        st.warning(f"**Unit converted.** {note}")
 
 if patient_record and (patient_record.get("patient_id") or patient_record.get("age")):
     pid = patient_record.get("patient_id") or "Unknown"
@@ -1237,238 +1022,189 @@ if patient_record and (patient_record.get("patient_id") or patient_record.get("a
             bmi_val = round(weight / ((height / 100) ** 2), 1)
         except Exception:
             pass
+
+    def pb(label, value):
+        return f'<div class="item"><div class="k">{label}</div><div class="v">{value}</div></div>'
+
     st.markdown(
-        f"""
-        <div class="patient-info-card fade-in">
-            <div style="color: #6EE7B7; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 1px;">
-                👤 Active Patient Record
-            </div>
-            <div class="patient-info-grid">
-                <div class="patient-info-item"><div class="patient-info-label">Patient ID</div><div class="patient-info-value">{pid}</div></div>
-                <div class="patient-info-item"><div class="patient-info-label">Age / Sex</div><div class="patient-info-value">{age if age else "—"} / {gender}</div></div>
-                <div class="patient-info-item"><div class="patient-info-label">Weight</div><div class="patient-info-value">{weight if weight else "—"} kg</div></div>
-                <div class="patient-info-item"><div class="patient-info-label">Height</div><div class="patient-info-value">{height if height else "—"} cm</div></div>
-                <div class="patient-info-item"><div class="patient-info-label">BMI</div><div class="patient-info-value">{bmi_val if bmi_val else "—"}</div></div>
-                <div class="patient-info-item"><div class="patient-info-label">Body Temp</div><div class="patient-info-value">{temp if temp else "—"} °C</div></div>
-            </div>
-        </div>
-    """,
+        '<div class="patient-bar">'
+        + pb("Patient ID", pid)
+        + pb("Age / sex", f"{age if age else '—'} / {gender}")
+        + pb("Weight", f"{weight if weight else '—'} kg")
+        + pb("Height", f"{height if height else '—'} cm")
+        + pb("BMI", bmi_val if bmi_val else "—")
+        + pb("Body temp", f"{temp if temp else '—'} °C")
+        + "</div>",
         unsafe_allow_html=True,
     )
 
 # ------------------------------------------------------------------
-# 12. SECTION 1 - PREDICTIONS & SAMPLING ALERT
+# 12. FORECAST & SAMPLING DECISION
 # ------------------------------------------------------------------
-st.markdown(
-    '<div class="section-header">📊 Section 1 · Real-Time Predictions & Sampling Alert</div>',
-    unsafe_allow_html=True,
-)
-
-col1, col2, col3 = st.columns(3)
-with col1:
-    d = pao2_trajectory[-1] - pao2_0
-    arrow = "▲" if d >= 0 else "▼"
-    cls = "metric-delta-pos" if d >= 0 else "metric-delta-neg"
-    st.markdown(
-        f'<div class="metric-card"><div class="metric-label">24h Next Predicted PaO2</div><div class="metric-value">{pao2_trajectory[-1]} <span class="metric-unit">mmHg</span></div><div class="{cls}">{arrow} {abs(d):.1f} vs Hour 0</div></div>',
-        unsafe_allow_html=True,
-    )
-with col2:
-    d = ph_trajectory[-1] - ph_0
-    arrow = "▲" if d >= 0 else "▼"
-    cls = "metric-delta-pos" if d >= 0 else "metric-delta-neg"
-    st.markdown(
-        f'<div class="metric-card"><div class="metric-label">24h Next Predicted pH</div><div class="metric-value">{ph_trajectory[-1]}</div><div class="{cls}">{arrow} {abs(d):.2f} vs Hour 0</div></div>',
-        unsafe_allow_html=True,
-    )
-with col3:
-    d = paco2_trajectory[-1] - paco2_0
-    arrow = "▲" if d >= 0 else "▼"
-    cls = "metric-delta-neg" if d >= 0 else "metric-delta-pos"
-    st.markdown(
-        f'<div class="metric-card"><div class="metric-label">24h Next Predicted PaCO2</div><div class="metric-value">{paco2_trajectory[-1]} <span class="metric-unit">mmHg</span></div><div class="{cls}">{arrow} {abs(d):.1f} vs Hour 0</div></div>',
-        unsafe_allow_html=True,
-    )
-
-st.write("")
-st.markdown("### 🧪 Derived ABG Parameters")
-dcols = st.columns(5)
-derived_items = [
-    ("H⁺ (nmol/L)", f"{round(10 ** (9 - ph_0), 1)}"),
-    ("HCO3⁻ (mmol/L)", f"{derived_metrics.get('hco3_0', hco3_0)}"),
-    ("P/F Ratio", f"{derived_metrics.get('pf_ratio', '—')}"),
-    ("A-a Gradient", f"{derived_metrics.get('aa_gradient', '—')}"),
-    ("Shock Index", f"{derived_metrics.get('shock_index', '—')}"),
-]
-for col, (label, val) in zip(dcols, derived_items):
-    with col:
-        st.markdown(
-            f'<div class="metric-card" style="border-left-color: #10B981; padding: 12px 15px;"><div class="metric-label">{label}</div><div class="metric-value" style="font-size: 20px;">{val}</div></div>',
-            unsafe_allow_html=True,
-        )
-
-st.write("")
+st.markdown('<div class="section-header">24-hour forecast and sampling decision</div>', unsafe_allow_html=True)
 
 if len(critical_sampling_hours) == 0:
     st.markdown(
-        '<div class="status-stable">🟢 <strong>REDUCED SAMPLING BENEFIT:</strong> Patient trajectory is STABLE. No routine invasive blood draws required over 24 hours!</div>',
+        '<div class="decision ok"><div class="t">No routine blood draw needed in the next 24 hours</div>'
+        '<div class="d">The forecast stays inside the alert limits: PaO₂ at least 70 mmHg, pH 7.30 to 7.50, PaCO₂ 30 to 50 mmHg.</div></div>',
         unsafe_allow_html=True,
     )
 else:
+    hrs = ", ".join(map(str, critical_sampling_hours))
     st.markdown(
-        f'<div class="status-warning">🚨 <strong>TARGETED BLOOD DRAW REQUIRED:</strong> Recommended ONLY at Hour(s): <strong>{", ".join(map(str, critical_sampling_hours))}</strong></div>',
+        f'<div class="decision alert"><div class="t">Targeted blood draw recommended at hour {hrs}</div>'
+        '<div class="d">The forecast crosses an alert limit at these hours: PaO₂ below 70 mmHg, pH outside 7.30 to 7.50, or PaCO₂ outside 30 to 50 mmHg.</div></div>',
         unsafe_allow_html=True,
     )
 
-st.markdown('<div class="custom-divider"></div>', unsafe_allow_html=True)
 
-# ------------------------------------------------------------------
-# 13. SECTION 2 - VISUALIZATIONS (PANELS A, B, C)
-# ------------------------------------------------------------------
+def readout(label, value, unit, delta_html, ref):
+    unit_html = f'<span class="cell-unit"> {unit}</span>' if unit else ""
+    return (
+        f'<div class="cell"><div class="cell-label">{label}</div>'
+        f'<div class="cell-value">{value}{unit_html}</div>'
+        f'<div class="cell-foot"><span>{delta_html}</span><span>{ref}</span></div></div>'
+    )
+
+
+d_o2 = pao2_trajectory[-1] - pao2_0
+d_ph = ph_trajectory[-1] - ph_0
+d_co2 = paco2_trajectory[-1] - paco2_0
+
+
+def delta_html(d, fmt, good_if_up=True):
+    arrow = "▲" if d >= 0 else "▼"
+    is_good = (d >= 0) == good_if_up
+    return f'<span class="{"good" if is_good else "bad"}">{arrow} {abs(d):{fmt}}</span> from hour 0'
+
+
 st.markdown(
-    '<div class="section-header">📈 Section 2 · Digital Visualization & Clinical Explainability (XAI)</div>',
+    '<div class="readouts c3">'
+    + readout("PaO₂ at 24 h", pao2_trajectory[-1], "mmHg", delta_html(d_o2, ".1f"), "Normal 75–100")
+    + readout("pH at 24 h", ph_trajectory[-1], "", delta_html(d_ph, ".2f"), "Normal 7.35–7.45")
+    + readout("PaCO₂ at 24 h", paco2_trajectory[-1], "mmHg", delta_html(d_co2, ".1f", good_if_up=False), "Normal 35–45")
+    + "</div>",
     unsafe_allow_html=True,
 )
 
-col_vis1, col_vis2, col_vis3 = st.columns([1.2, 1, 1])
-BLUE = "#60A5FA"
-GREEN = "#34D399"
-AMBER = "#FBBF24"
-RED = "#F87171"
-CYAN = "#38BDF8"
-GRID = "rgba(148, 163, 184, 0.15)"
-FONT = "#CBD5E1"
+derived_items = [
+    ("H⁺ (nmol/L)", f"{round(10 ** (9 - ph_0), 1)}", "Normal 35–45"),
+    ("HCO₃⁻ (mmol/L)", f"{derived_metrics.get('hco3_0', hco3_0)}", "Normal 22–26"),
+    ("P/F ratio", f"{derived_metrics.get('pf_ratio', '—')}", "Normal above 300"),
+    ("A-a gradient", f"{derived_metrics.get('aa_gradient', '—')}", "Varies with age"),
+    ("Shock index", f"{derived_metrics.get('shock_index', '—')}", "Normal 0.5–0.7"),
+]
+st.markdown(
+    '<div class="readouts c5">'
+    + "".join(
+        f'<div class="cell"><div class="cell-label">{l}</div><div class="cell-value">{v}</div>'
+        f'<div class="cell-foot"><span>{r}</span></div></div>'
+        for l, v, r in derived_items
+    )
+    + "</div>",
+    unsafe_allow_html=True,
+)
+
+# ------------------------------------------------------------------
+# 13. VISUALIZATIONS (PANELS A, B, C)
+# ------------------------------------------------------------------
+st.markdown('<div class="section-header">Trajectory and explainability</div>', unsafe_allow_html=True)
+
+col_a, col_right = st.columns([1.5, 1], gap="large")
 
 # --- PANEL A ---
-with col_vis1:
-    st.markdown("**PANEL A: BiLSTM 24-Hour ABG Trajectory vs SOPAVent**")
-    fig_line = go.Figure()
+with col_a:
+    st.markdown('<div class="panel-title">A. BiLSTM trajectory against SOPAVent</div>', unsafe_allow_html=True)
 
-    fig_line.add_trace(
-        go.Scatter(
-            x=hours,
-            y=pao2_trajectory,
-            mode="lines+markers",
-            name="BiLSTM PaO2 (mmHg)",
-            line=dict(color=BLUE, width=3),
-            marker=dict(size=8, color=BLUE, line=dict(width=2, color="#1E293B")),
-            fill="tozeroy",
-            fillcolor="rgba(96, 165, 250, 0.12)",
-        )
+    fig_line = make_subplots(
+        rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.08, row_heights=[0.44, 0.28, 0.28]
     )
 
-    fig_line.add_trace(
-        go.Scatter(
-            x=hours,
-            y=sopavent_trajectory,
-            mode="lines",
-            name="SOPAVent Sim PaO2",
-            line=dict(color=CYAN, width=2, dash="longdashdot"),
-        )
-    )
-
-    fig_line.add_trace(
-        go.Scatter(
-            x=hours,
-            y=[p * 10 for p in ph_trajectory],
-            mode="lines+markers",
-            name="pH (×10)",
-            line=dict(color=GREEN, width=2, dash="dash"),
-            marker=dict(size=6, color=GREEN),
-        )
-    )
-    fig_line.add_trace(
-        go.Scatter(
-            x=hours,
-            y=[p * 2 for p in paco2_trajectory],
-            mode="lines+markers",
-            name="PaCO2 (×2)",
-            line=dict(color=AMBER, width=2, dash="dot"),
-            marker=dict(size=6, color=AMBER),
-        )
-    )
-
+    # Normal ranges
+    fig_line.add_hrect(y0=75, y1=100, fillcolor=C_OK, opacity=0.08, line_width=0, row=1, col=1)
+    fig_line.add_hrect(y0=7.35, y1=7.45, fillcolor=C_OK, opacity=0.08, line_width=0, row=2, col=1)
+    fig_line.add_hrect(y0=35, y1=45, fillcolor=C_OK, opacity=0.08, line_width=0, row=3, col=1)
     fig_line.add_hline(
         y=70,
         line_dash="dot",
-        line_color=RED,
-        annotation_text="Hypoxemia (70)",
-        annotation_font_color=RED,
-        annotation_font_size=10,
+        line_color=C_CRIT,
+        line_width=1,
+        row=1,
+        col=1,
+        annotation_text="Hypoxemia limit (70)",
+        annotation_position="bottom right",
+        annotation_font=dict(size=10, color=C_CRIT),
+    )
+
+    fig_line.add_trace(
+        go.Scatter(x=hours, y=pao2_trajectory, mode="lines+markers", name="BiLSTM",
+                   line=dict(color=C_PAO2, width=2.5), marker=dict(size=7, color=C_PAO2)),
+        row=1, col=1,
+    )
+    fig_line.add_trace(
+        go.Scatter(x=hours, y=sopavent_trajectory, mode="lines", name="SOPAVent",
+                   line=dict(color=C_SIM, width=2, dash="dash")),
+        row=1, col=1,
+    )
+    fig_line.add_trace(
+        go.Scatter(x=hours, y=ph_trajectory, mode="lines+markers", name="pH",
+                   line=dict(color=C_PH, width=2), marker=dict(size=6, color=C_PH), showlegend=False),
+        row=2, col=1,
+    )
+    fig_line.add_trace(
+        go.Scatter(x=hours, y=paco2_trajectory, mode="lines+markers", name="PaCO₂",
+                   line=dict(color=C_PACO2, width=2), marker=dict(size=6, color=C_PACO2), showlegend=False),
+        row=3, col=1,
     )
 
     if critical_sampling_hours:
         crit_pao2 = [pao2_trajectory[hours.index(h)] for h in critical_sampling_hours]
         fig_line.add_trace(
-            go.Scatter(
-                x=critical_sampling_hours,
-                y=crit_pao2,
-                mode="markers",
-                name="⚠️ Critical",
-                marker=dict(size=14, color=RED, symbol="x"),
-            )
+            go.Scatter(x=critical_sampling_hours, y=crit_pao2, mode="markers", name="Draw recommended",
+                       marker=dict(size=11, color=C_CRIT, symbol="x")),
+            row=1, col=1,
         )
+        for h in critical_sampling_hours:
+            for r in (1, 2, 3):
+                fig_line.add_vline(x=h, line_dash="dot", line_color=C_CRIT, line_width=1, opacity=0.5, row=r, col=1)
 
+    fig_line.update_xaxes(gridcolor=GRID, linecolor=RULE, tickmode="linear", tick0=0, dtick=3)
+    fig_line.update_yaxes(gridcolor=GRID, linecolor=RULE)
+    fig_line.update_xaxes(title_text="Hours after admission", row=3, col=1)
+    fig_line.update_yaxes(title_text="PaO₂ (mmHg)", row=1, col=1)
+    fig_line.update_yaxes(title_text="pH", row=2, col=1)
+    fig_line.update_yaxes(title_text="PaCO₂ (mmHg)", row=3, col=1)
     fig_line.update_layout(
-        xaxis_title="Hours after Admission",
-        yaxis_title="Trajectory Level",
-        margin=dict(l=10, r=10, b=30, t=10),
-        height=320,
+        height=580,
+        margin=dict(l=10, r=10, t=30, b=10),
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
-        font=dict(color=FONT, size=11, family="Inter"),
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="right",
-            x=1,
-            font=dict(size=9, color=FONT),
-            bgcolor="rgba(0,0,0,0)",
-        ),
+        font=PLOT_FONT,
         hovermode="x unified",
-        xaxis=dict(gridcolor=GRID, linecolor=GRID, color=FONT),
-        yaxis=dict(gridcolor=GRID, linecolor=GRID, color=FONT),
+        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0, font=dict(size=11)),
     )
     st.plotly_chart(fig_line, use_container_width=True)
 
     status_text_a = (
-        "Stable 24h Outlook"
+        "stable over 24 h"
         if not critical_sampling_hours
-        else f"Critical Hours: {', '.join(map(str, critical_sampling_hours))}"
+        else f"alert at hour {', '.join(map(str, critical_sampling_hours))}"
     )
     st.markdown(
-        f"""
-        <div style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(59, 130, 246, 0.3); padding: 12px 14px; border-radius: 10px; margin-top: 8px; font-size: 11px; color: #CBD5E1;">
-            <div style="color: #93C5FD; font-weight: 700; text-transform: uppercase; margin-bottom: 3px;">⚡ Panel A: BiLSTM vs SOPAVent Benchmark</div>
-            <div>Forecasts 24h blood gas dynamics. Current Status: <strong>{status_text_a}</strong>. End BiLSTM PaO2: <strong>{pao2_trajectory[-1]} mmHg</strong> vs SOPAVent: <strong>{sopavent_trajectory[-1]} mmHg</strong>.</div>
-            <div style="margin-top: 5px; color: #94A3B8; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px;">
-                <em>Normal Reference Ranges:</em> PaO2: <strong>75–100 mmHg</strong> | pH: <strong>7.35–7.45</strong> | PaCO2: <strong>35–45 mmHg</strong>
-            </div>
-        </div>
-    """,
+        f'<p class="note">Forecast is <strong>{status_text_a}</strong>. PaO₂ at 24 h: BiLSTM '
+        f'<strong>{pao2_trajectory[-1]} mmHg</strong>, SOPAVent <strong>{sopavent_trajectory[-1]} mmHg</strong>. '
+        'Green bands mark the normal range.</p>',
         unsafe_allow_html=True,
     )
 
-# --- PANEL B ---
-with col_vis2:
-    st.markdown("**PANEL B: ANFIS 3D Fuzzy Surface**")
-
-    st.markdown(
-        f"""
-        <div style="display: flex; justify-content: space-between; gap: 4px; margin-bottom: 4px; font-size: 10px;">
-            <span style="background: rgba(59, 130, 246, 0.2); border: 1px solid rgba(96, 165, 250, 0.4); padding: 2px 6px; border-radius: 4px; color: #93C5FD;">X: FiO2 ({fio2}%)</span>
-            <span style="background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(52, 211, 153, 0.4); padding: 2px 6px; border-radius: 4px; color: #6EE7B7;">Y: RR ({rr} bpm)</span>
-            <span style="background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(251, 191, 36, 0.4); padding: 2px 6px; border-radius: 4px; color: #FDE68A;">Z: PaO2 (mmHg)</span>
-        </div>
-    """,
-        unsafe_allow_html=True,
-    )
+with col_right:
+    # --- PANEL B ---
+    st.markdown('<div class="panel-title">B. ANFIS fuzzy surface</div>', unsafe_allow_html=True)
 
     x_axis = np.linspace(21, 100, 30)
     y_axis = np.linspace(8, 40, 30)
     X, Y = np.meshgrid(x_axis, y_axis)
-    
+
     # Single-line equation to prevent copy-paste truncation errors
     Z = 40.0 + (2.1 * X) - (0.012 * (X ** 1.8)) - (15.0 / (1.0 + np.exp(-(Y - 22.0) / 3.0))) + (25.0 * np.exp(-(((X - 60.0) ** 2) / 400.0 + ((Y - 20.0) ** 2) / 100.0)))
 
@@ -1478,93 +1214,41 @@ with col_vis2:
                 z=Z,
                 x=x_axis,
                 y=y_axis,
-                colorscale="Viridis",
+                colorscale="Blues",
                 colorbar=dict(
-                    title=dict(text="PaO2", font=dict(color=FONT, size=9)),
+                    title=dict(text="PaO₂", font=dict(size=10)),
                     thickness=10,
-                    len=0.6,
-                    tickfont=dict(size=8, color=FONT),
+                    len=0.7,
+                    tickfont=dict(size=9),
                 ),
             )
         ]
     )
+    axis_3d = dict(backgroundcolor="rgba(0,0,0,0)", gridcolor=GRID, showbackground=False, tickfont=dict(size=9))
     fig_3d.update_layout(
         scene=dict(
-            xaxis_title="FiO2",
-            yaxis_title="RR",
-            zaxis_title="PaO2",
+            xaxis=dict(title="FiO₂ (%)", **axis_3d),
+            yaxis=dict(title="RR (bpm)", **axis_3d),
+            zaxis=dict(title="PaO₂ (mmHg)", **axis_3d),
             camera=dict(eye=dict(x=1.75, y=1.75, z=1.3)),
-            xaxis=dict(backgroundcolor="rgba(0,0,0,0)", gridcolor=GRID, tickfont=dict(size=8, color=FONT)),
-            yaxis=dict(backgroundcolor="rgba(0,0,0,0)", gridcolor=GRID, tickfont=dict(size=8, color=FONT)),
-            zaxis=dict(backgroundcolor="rgba(0,0,0,0)", gridcolor=GRID, tickfont=dict(size=8, color=FONT)),
         ),
-        margin=dict(l=10, r=10, b=5, t=5),
-        height=320,
+        margin=dict(l=0, r=0, b=0, t=0),
+        height=290,
         paper_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Inter", color=FONT),
+        font=PLOT_FONT,
     )
-
     st.plotly_chart(fig_3d, use_container_width=True, key="anfis_3d_surface")
-
-    auto_rotate_script = """
-    <script>
-    (function() {
-        const doc = window.parent.document;
-        const checkPlotly = setInterval(() => {
-            const plots = doc.querySelectorAll('.js-plotly-plot');
-            if (plots.length > 0) {
-                plots.forEach(plotDiv => {
-                    if (plotDiv && window.Plotly && !plotDiv.dataset.rotating) {
-                        plotDiv.dataset.rotating = "true";
-                        let angle = 0;
-                        let isInteracting = false;
-
-                        plotDiv.on('plotly_relayout', () => {
-                            isInteracting = true;
-                            setTimeout(() => { isInteracting = false; }, 5000);
-                        });
-
-                        setInterval(() => {
-                            if (!isInteracting && plotDiv && plotDiv._fullLayout) {
-                                angle += 0.4;
-                                const rad = angle * (Math.PI / 180);
-                                const radius = 2.4;
-                                const eyeX = radius * Math.cos(rad);
-                                const eyeY = radius * Math.sin(rad);
-                                
-                                window.Plotly.relayout(plotDiv, {
-                                    'scene.camera.eye': { x: eyeX, y: eyeY, z: 1.3 }
-                                });
-                            }
-                        }, 80);
-                        
-                        clearInterval(checkPlotly);
-                    }
-                });
-            }
-        }, 500);
-    })();
-    </script>
-    """
-    components.html(auto_rotate_script, height=0)
 
     est_surface_pao2 = round(40.0 + (2.1 * fio2) - (0.012 * (fio2 ** 1.8)) - (15.0 / (1.0 + np.exp(-(rr - 22.0) / 3.0))), 1)
     st.markdown(
-        f"""
-        <div style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(16, 185, 129, 0.3); padding: 12px 14px; border-radius: 10px; margin-top: 8px; font-size: 11px; color: #CBD5E1;">
-            <div style="color: #6EE7B7; font-weight: 700; text-transform: uppercase; margin-bottom: 3px;">⚡ Panel B: Fuzzy Surface Explanation</div>
-            <div>Maps ventilator parameters (FiO2 & RR) to oxygen response. Current active state: FiO2 <strong>{fio2}%</strong>, RR <strong>{rr} bpm</strong> ➜ Est. PaO2: <strong>{est_surface_pao2} mmHg</strong>.</div>
-            <div style="margin-top: 5px; color: #94A3B8; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px;">
-                <em>Normal Reference Ranges:</em> FiO2 (Room Air): <strong>21%</strong> | RR (Adult): <strong>12–20 bpm</strong>
-            </div>
-        </div>
-    """,
+        f'<p class="note">Maps ventilator settings to oxygenation. At FiO₂ <strong>{fio2}%</strong> and RR '
+        f'<strong>{rr} bpm</strong>, estimated PaO₂ is <strong>{est_surface_pao2} mmHg</strong>. '
+        'Drag to rotate.</p>',
         unsafe_allow_html=True,
     )
 
-# --- PANEL C ---
-with col_vis3:
-    st.markdown("**PANEL C: SHAP Feature Importance**")
+    # --- PANEL C ---
+    st.markdown('<div class="panel-title" style="margin-top:26px;">C. Feature importance (SHAP)</div>', unsafe_allow_html=True)
 
     shap_rr_val = round(0.15 + (rr / 100.0), 2)
     shap_fio2_val = round(0.45 - (abs(fio2 - 40) / 300.0), 2)
@@ -1572,83 +1256,71 @@ with col_vis3:
 
     shap_df = pd.DataFrame(
         {
-            "Clinical Feature": ["Heart Rate", "Resp. Rate", "SpO2 Level", "FiO2 Setting"],
+            "Clinical Feature": ["Heart rate", "Respiration rate", "SpO₂", "FiO₂ setting"],
             "SHAP Value": [0.08, shap_rr_val, shap_spo2_val, shap_fio2_val],
         }
     ).sort_values(by="SHAP Value", ascending=True)
 
-    colors = ["#1E40AF", "#3B82F6", "#60A5FA", "#93C5FD"]
+    bar_colors = [C_SIM] * (len(shap_df) - 1) + [C_PAO2]
     fig_bar = go.Figure(
         go.Bar(
             x=shap_df["SHAP Value"],
             y=shap_df["Clinical Feature"],
             orientation="h",
-            marker=dict(color=colors, line=dict(color="rgba(255,255,255,0.2)", width=1)),
+            marker=dict(color=bar_colors),
             text=[f"{v:.2f}" for v in shap_df["SHAP Value"]],
             textposition="outside",
-            textfont=dict(color=FONT, size=10, family="Inter"),
+            textfont=dict(size=11, color=INK),
         )
     )
     fig_bar.update_layout(
-        xaxis_title="SHAP Impact",
+        xaxis_title="Impact on prediction",
         yaxis_title="",
-        margin=dict(l=10, r=10, b=30, t=10),
-        height=320,
+        margin=dict(l=10, r=10, b=30, t=5),
+        height=230,
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
-        font=dict(color=FONT, size=11, family="Inter"),
-        xaxis=dict(range=[0, 0.55], gridcolor=GRID, linecolor=GRID, color=FONT),
-        yaxis=dict(gridcolor="rgba(0,0,0,0)", linecolor=GRID, color=FONT),
+        font=PLOT_FONT,
+        xaxis=dict(range=[0, 0.6], gridcolor=GRID, linecolor=RULE),
+        yaxis=dict(gridcolor="rgba(0,0,0,0)", linecolor=RULE),
     )
     st.plotly_chart(fig_bar, use_container_width=True)
 
     top_feature = shap_df.iloc[-1]["Clinical Feature"]
     top_val = shap_df.iloc[-1]["SHAP Value"]
     st.markdown(
-        f"""
-        <div style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(245, 158, 11, 0.3); padding: 12px 14px; border-radius: 10px; margin-top: 8px; font-size: 11px; color: #CBD5E1;">
-            <div style="color: #FDE68A; font-weight: 700; text-transform: uppercase; margin-bottom: 3px;">⚡ Panel C: Explainable AI (SHAP)</div>
-            <div>Ranks clinical drivers impacting this patient's prediction. Top risk driver: <strong>{top_feature}</strong> (Impact score: <strong>{top_val}</strong>).</div>
-            <div style="margin-top: 5px; color: #94A3B8; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px;">
-                <em>Normal Reference Ranges:</em> SpO2: <strong>95–100%</strong> | Heart Rate: <strong>60–100 bpm</strong>
-            </div>
-        </div>
-    """,
+        f'<p class="note">Largest driver of this prediction: <strong>{top_feature}</strong> (impact {top_val}). '
+        'Reference: SpO₂ 95–100%, heart rate 60–100 bpm.</p>',
         unsafe_allow_html=True,
     )
 
-st.markdown('<div class="custom-divider"></div>', unsafe_allow_html=True)
-
 # ------------------------------------------------------------------
-# 14. SECTION 3 - PERFORMANCE BENCHMARKING
+# 14. MODEL BENCHMARKING
 # ------------------------------------------------------------------
-st.markdown(
-    '<div class="section-header">📋 Section 3 · Continuous Model Accuracy Benchmarking</div>',
-    unsafe_allow_html=True,
-)
+st.markdown('<div class="section-header">Model accuracy benchmark</div>', unsafe_allow_html=True)
 metrics_data = {
-    "Algorithm Architecture": [
-        "🏆 BiLSTM-Attention (Proposed)",
-        "SOPAVent (Physiological Sim)",
-        "ANFIS (Fuzzy)",
-        "XGBoost (Ensemble)",
+    "Algorithm": [
+        "BiLSTM-Attention (proposed)",
+        "SOPAVent (physiological simulation)",
+        "ANFIS (fuzzy)",
+        "XGBoost (ensemble)",
     ],
-    "Target Forecasting": [
-        "24h Continuous",
-        "Steady-State Shunt Model",
-        "Fuzzy Mapping",
-        "Static Snapshot",
+    "Forecast type": [
+        "24 h continuous",
+        "Steady-state shunt model",
+        "Fuzzy mapping",
+        "Static snapshot",
     ],
     "RMSE": [0.2612, 0.3120, 0.2840, 0.4210],
     "MAE": [0.2239, 0.2750, 0.2420, 0.3580],
-    "Draw Reduction": [
-        "🟢 up to 75%",
-        "🟡 Theoretical Only",
-        "🟢 60%",
-        "🔴 Baseline (3h)",
+    "Draw reduction": [
+        "Up to 75%",
+        "Theoretical only",
+        "60%",
+        "Baseline (every 3 h)",
     ],
 }
-st.table(pd.DataFrame(metrics_data))
+st.table(pd.DataFrame(metrics_data).set_index("Algorithm"))
 
 # ------------------------------------------------------------------
 # 15. PATIENT HISTORY
@@ -1656,31 +1328,30 @@ st.table(pd.DataFrame(metrics_data))
 if st.session_state.active_patient is not None and CLOUD_ENABLED:
     pid_history = st.session_state.active_patient.get("patient_id")
     if pid_history:
-        st.markdown('<div class="custom-divider"></div>', unsafe_allow_html=True)
         st.markdown(
-            f'<div class="section-header">🗂️ Patient History · {pid_history}</div>',
+            f'<div class="section-header">Patient history: {pid_history}</div>',
             unsafe_allow_html=True,
         )
-        with st.spinner("Loading telemetry history from BigQuery..."):
+        with st.spinner("Loading history from BigQuery..."):
             hist = get_patient_history(pid_history)
         if len(hist) > 0:
             st.dataframe(hist, use_container_width=True)
         else:
-            st.info("No historical records found for this patient.")
+            st.info("No earlier records for this patient.")
 
 st.markdown(
     """
     <div class="footer">
-        <strong>CDSS ICU Blood Gas Predictor</strong> · Version 3.4 · Cloud-Enabled (2017 Cohort)<br>
-        © 2024 Faculty of Electrical Engineering, UiTM Pasir Gudang<br>
-        For clinical decision support only — always verify with the attending physician.
+        <strong>CDSS ICU Blood Gas Predictor</strong>, version 3.4, cloud-enabled (2017 cohort).<br>
+        © 2024 Faculty of Electrical Engineering, UiTM Pasir Gudang.<br>
+        For clinical decision support only. Always verify with the attending physician.
     </div>
 """,
     unsafe_allow_html=True,
 )
 
 # ------------------------------------------------------------------
-# 16. FLOATING NEX VOICE ASSISTANT ORB
+# 16. NEX VOICE BRIEFING BUTTON
 # ------------------------------------------------------------------
 telemetry_payload = {
     "patient_id": str(patient_record.get("patient_id") or "Active Patient"),
@@ -1694,64 +1365,60 @@ telemetry_payload = {
 }
 telemetry_json = json.dumps(telemetry_payload)
 
-floating_orb_script = f"""
+floating_orb_script = """
 <script>
-(function() {{
+(function() {
     const parentDoc = window.parent.document;
-    const telemetry = {telemetry_json};
+    const telemetry = __TELEMETRY__;
     const existing = parentDoc.getElementById('nex-floating-root');
-    if (existing) {{ existing.remove(); }}
+    if (existing) { existing.remove(); }
 
     const styleId = 'nex-floating-style';
     let style = parentDoc.getElementById(styleId);
-    if (!style) {{
+    if (!style) {
         style = parentDoc.createElement('style');
         style.id = styleId;
         parentDoc.head.appendChild(style);
-    }}
+    }
     style.innerHTML = `
-        #nex-floating-root {{
-            position: fixed !important; bottom: 20px !important; left: 50% !important;
-            transform: translateX(-50%) !important; z-index: 9999999 !important;
-            display: flex !important; flex-direction: column !important; align-items: center !important;
-            pointer-events: none !important; font-family: 'Inter', sans-serif !important;
-        }}
-        .nex-bubble-container {{
-            pointer-events: auto !important; display: none; max-width: 420px;
-            background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(16px);
-            border: 1px solid rgba(56, 189, 248, 0.5); color: #F8FAFC;
-            padding: 12px 16px; border-radius: 14px; font-size: 13px; margin-bottom: 12px; text-align: center;
-            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
-        }}
-        .nex-orb-button {{
-            pointer-events: auto !important; width: 64px; height: 64px; border-radius: 50%;
-            background: radial-gradient(circle at 35% 35%, #38BDF8 0%, #2563EB 55%, #0F172A 100%);
-            box-shadow: 0 0 25px rgba(56, 189, 248, 0.7); border: 2.5px solid rgba(255, 255, 255, 0.4);
-            cursor: pointer; display: flex; align-items: center; justify-content: center; outline: none;
-            transition: transform 0.2s ease;
-        }}
-        .nex-orb-button:hover {{ transform: scale(1.06); }}
-        .nex-subtext {{
-            margin-top: 6px; font-size: 11px; font-weight: 700; color: #93C5FD;
-            background: rgba(15, 23, 42, 0.75); padding: 2px 10px; border-radius: 20px;
-        }}
+        #nex-floating-root {
+            position: fixed !important; bottom: 20px !important; right: 24px !important;
+            z-index: 9999999 !important; display: flex !important; flex-direction: column !important;
+            align-items: flex-end !important; gap: 10px !important; pointer-events: none !important;
+            font-family: 'IBM Plex Sans', sans-serif !important;
+        }
+        .nex-bubble {
+            pointer-events: auto !important; display: none; max-width: 340px;
+            background: #FFFFFF; color: #17233A; border: 1px solid #D9DFE6; border-radius: 6px;
+            padding: 12px 14px; font-size: 13px; line-height: 1.5; text-align: left;
+            box-shadow: 0 4px 16px rgba(23, 35, 58, 0.14);
+        }
+        .nex-bubble .nex-name { font-weight: 600; font-size: 12px; color: #5B6779; margin-bottom: 4px; }
+        .nex-btn {
+            pointer-events: auto !important; display: inline-flex; align-items: center; gap: 8px;
+            background: #17233A; color: #FFFFFF; border: none; border-radius: 999px;
+            padding: 10px 16px; font-size: 13px; font-weight: 500; cursor: pointer;
+            font-family: inherit; box-shadow: 0 2px 8px rgba(23, 35, 58, 0.25);
+        }
+        .nex-btn:hover { background: #0B6E6E; }
+        .nex-btn:focus-visible { outline: 2px solid #0B6E6E; outline-offset: 2px; }
     `;
 
     const root = parentDoc.createElement('div');
     root.id = 'nex-floating-root';
     root.innerHTML = `
-        <div id="nexBubbleBox" class="nex-bubble-container">
-            <div style="color: #38BDF8; font-weight: 800; font-size: 11px; margin-bottom: 4px;">⚡ NEX Clinical Copilot</div>
-            <div id="nexBubbleContent">Telemetry Synced. Click orb for voice briefing.</div>
+        <div id="nexBubbleBox" class="nex-bubble">
+            <div class="nex-name">Nex clinical assistant</div>
+            <div id="nexBubbleContent"></div>
         </div>
-        <button id="nexOrbTrigger" class="nex-orb-button">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2">
+        <button id="nexOrbTrigger" class="nex-btn" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
                 <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
                 <line x1="12" y1="19" x2="12" y2="22"></line>
             </svg>
+            Voice briefing
         </button>
-        <div id="nexStatusLabel" class="nex-subtext">TAP TO TALK TO NEX</div>
     `;
     parentDoc.body.appendChild(root);
 
@@ -1759,7 +1426,7 @@ floating_orb_script = f"""
     const bubbleBox = parentDoc.getElementById('nexBubbleBox');
     const bubbleContent = parentDoc.getElementById('nexBubbleContent');
 
-    function speak(text) {{
+    function speak(text) {
         if (!('speechSynthesis' in window)) return;
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
@@ -1768,23 +1435,23 @@ floating_orb_script = f"""
         const uk = voices.find(v => v.lang === 'en-GB' || v.name.includes('UK') || v.name.includes('British'));
         if (uk) utter.voice = uk;
         window.speechSynthesis.speak(utter);
-    }}
+    }
 
-    btn.onclick = () => {{
+    btn.onclick = () => {
         bubbleBox.style.display = "block";
         let statusMsg = "";
-        if (telemetry.critical_hours.length > 0) {{
-            statusMsg = "Warning Doctor. BiLSTM forecasts critical levels for " + telemetry.patient_id + 
-                        ". PaO2 reaches " + telemetry.pao2_24h + " mmHg. Targeted blood draw required at Hour " + 
+        if (telemetry.critical_hours.length > 0) {
+            statusMsg = "Warning Doctor. BiLSTM forecasts critical levels for " + telemetry.patient_id +
+                        ". PaO2 reaches " + telemetry.pao2_24h + " mmHg. Targeted blood draw required at Hour " +
                         telemetry.critical_hours.join(", ") + ".";
-        }} else {{
-            statusMsg = "All clear, Doctor. BiLSTM projects stable gas levels over 24 hours for " + telemetry.patient_id + 
+        } else {
+            statusMsg = "All clear, Doctor. BiLSTM projects stable gas levels over 24 hours for " + telemetry.patient_id +
                         ". PaO2 at " + telemetry.pao2_24h + " mmHg. Routine draws can be safely deferred.";
-        }}
+        }
         bubbleContent.innerText = statusMsg;
         speak(statusMsg);
-    }};
-}})();
+    };
+})();
 </script>
-"""
+""".replace("__TELEMETRY__", telemetry_json)
 components.html(floating_orb_script, height=0)
