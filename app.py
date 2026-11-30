@@ -1549,9 +1549,8 @@ st.markdown(
 """,
     unsafe_allow_html=True,
 )
-
 # ------------------------------------------------------------------
-# 16. NEX VOICE BRIEFING BUTTON
+# 16. VIEWPORT DETECTOR & NEX VOICE BRIEFING BUTTON
 # ------------------------------------------------------------------
 telemetry_payload = {
     "patient_id": str(patient_record.get("patient_id") or "Active Patient"),
@@ -1568,8 +1567,34 @@ telemetry_json = json.dumps(telemetry_payload)
 floating_orb_script = """
 <script>
 (function() {
-    const parentDoc = window.parent.document;
+    const parentWin = window.parent;
+    const parentDoc = parentWin.document;
     const telemetry = __TELEMETRY__;
+
+    // Auto-detect Phone / Tablet / Desktop
+    function updateViewportMode() {
+        const w = parentWin.innerWidth;
+        const isTouch = ('ontouchstart' in parentWin) || (navigator.maxTouchPoints > 0);
+        let mode = 'desktop';
+        let label = 'Desktop · ' + w + 'px';
+
+        if (w < 768) {
+            mode = 'phone';
+            label = 'Phone · ' + w + 'px';
+        } else if (w < 1200 || (isTouch && w <= 1366)) {
+            mode = 'tablet';
+            label = 'Tablet · ' + w + 'px';
+        }
+
+        parentDoc.body.classList.remove('mode-phone', 'mode-tablet', 'mode-desktop');
+        parentDoc.body.classList.add('mode-' + mode);
+
+        const pillText = parentDoc.getElementById('liveDeviceText');
+        if (pillText) {
+            pillText.textContent = label;
+        }
+    }
+
     const existing = parentDoc.getElementById('nex-floating-root');
     if (existing) { existing.remove(); }
 
@@ -1588,27 +1613,44 @@ floating_orb_script = """
             font-family: 'IBM Plex Sans', sans-serif !important;
         }
         .nex-bubble {
-            pointer-events: auto !important; display: none; max-width: 340px;
-            background: #FFFFFF; color: #17233A; border: 1px solid #D9DFE6; border-radius: 6px;
+            pointer-events: auto !important; display: none; max-width: 340px; width: 88vw;
+            background: #FFFFFF; color: #17233A; border: 1px solid #D9DFE6; border-radius: 8px;
             padding: 12px 14px; font-size: 13px; line-height: 1.5; text-align: left;
-            box-shadow: 0 4px 16px rgba(23, 35, 58, 0.14);
+            box-shadow: 0 6px 20px rgba(23, 35, 58, 0.14);
         }
-        .nex-bubble .nex-name { font-weight: 600; font-size: 12px; color: #5B6779; margin-bottom: 4px; }
+        .nex-bubble .nex-head {
+            display: flex; justify-content: space-between; align-items: center;
+            font-weight: 600; font-size: 12px; color: #5B6779; margin-bottom: 4px;
+        }
         .nex-btn {
             pointer-events: auto !important; display: inline-flex; align-items: center; gap: 8px;
             background: #17233A; color: #FFFFFF; border: none; border-radius: 999px;
             padding: 10px 16px; font-size: 13px; font-weight: 500; cursor: pointer;
-            font-family: inherit; box-shadow: 0 2px 8px rgba(23, 35, 58, 0.25);
+            font-family: inherit; box-shadow: 0 3px 10px rgba(23, 35, 58, 0.25);
+            transition: background 0.15s ease, transform 0.15s ease;
         }
-        .nex-btn:hover { background: #0B6E6E; }
+        .nex-btn:hover { background: #0B6E6E; transform: translateY(-1px); }
         .nex-btn:focus-visible { outline: 2px solid #0B6E6E; outline-offset: 2px; }
+
+        /* Compact button on Phone */
+        body.mode-phone #nex-floating-root {
+            bottom: 14px !important;
+            right: 14px !important;
+        }
+        body.mode-phone .nex-btn {
+            padding: 9px 13px;
+            font-size: 12px;
+        }
     `;
 
     const root = parentDoc.createElement('div');
     root.id = 'nex-floating-root';
     root.innerHTML = `
         <div id="nexBubbleBox" class="nex-bubble">
-            <div class="nex-name">Nex clinical assistant</div>
+            <div class="nex-head">
+                <span>Nex clinical assistant</span>
+                <span id="nexCloseBtn" style="cursor:pointer; padding:0 4px;">✕</span>
+            </div>
             <div id="nexBubbleContent"></div>
         </div>
         <button id="nexOrbTrigger" class="nex-btn" type="button">
@@ -1622,19 +1664,27 @@ floating_orb_script = """
     `;
     parentDoc.body.appendChild(root);
 
+    updateViewportMode();
+    parentWin.addEventListener('resize', updateViewportMode);
+
     const btn = parentDoc.getElementById('nexOrbTrigger');
     const bubbleBox = parentDoc.getElementById('nexBubbleBox');
     const bubbleContent = parentDoc.getElementById('nexBubbleContent');
+    const closeBtn = parentDoc.getElementById('nexCloseBtn');
+
+    if (closeBtn) {
+        closeBtn.onclick = () => { bubbleBox.style.display = "none"; };
+    }
 
     function speak(text) {
-        if (!('speechSynthesis' in window)) return;
-        window.speechSynthesis.cancel();
+        if (!('speechSynthesis' in parentWin)) return;
+        parentWin.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
         utter.rate = 1.05;
-        const voices = window.speechSynthesis.getVoices();
+        const voices = parentWin.speechSynthesis.getVoices();
         const uk = voices.find(v => v.lang === 'en-GB' || v.name.includes('UK') || v.name.includes('British'));
         if (uk) utter.voice = uk;
-        window.speechSynthesis.speak(utter);
+        parentWin.speechSynthesis.speak(utter);
     }
 
     btn.onclick = () => {
