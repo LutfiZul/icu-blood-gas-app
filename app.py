@@ -14,7 +14,7 @@ import torch
 import torch.nn as nn
 
 # ------------------------------------------------------------------
-# 1. PAGE SETUP & ADAPTIVE CLINICAL THEME
+# 1. PAGE SETUP & ADAPTIVE iOS FROSTED GLASS THEME
 # ------------------------------------------------------------------
 st.set_page_config(
     page_title="CDSS - ICU Blood Gas Predictor",
@@ -54,9 +54,15 @@ if IS_DARK:
     ACCENT_VAR = "#2DD4BF"
     ACCENT_SOFT_VAR = "#132E32"
     WARN_VAR = "#FB923C"
-    BTN_BG_VAR = "#1E293B"
-    BUBBLE_BG_VAR = "#131C31"
-    CHIP_BG_VAR = "#1E293B"
+    # iOS Frosted Glass Tokens (Dark)
+    SIDEBAR_GLASS_BG = "rgba(15, 23, 42, 0.72)"
+    SIDEBAR_GLASS_BORDER = "rgba(255, 255, 255, 0.14)"
+    SIDEBAR_GLASS_SHADOW = "4px 0 30px rgba(0, 0, 0, 0.50)"
+    BUBBLE_GLASS_BG = "rgba(19, 28, 49, 0.72)"
+    BUBBLE_GLASS_BORDER = "rgba(255, 255, 255, 0.16)"
+    BUBBLE_GLASS_SHADOW = "0 20px 44px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14)"
+    CHIP_GLASS_BG = "rgba(30, 41, 59, 0.55)"
+    BTN_GLASS_BG = "rgba(30, 41, 59, 0.72)"
 else:
     BG_VAR = "#F4F6F8"
     SURFACE_VAR = "#FFFFFF"
@@ -77,9 +83,15 @@ else:
     ACCENT_VAR = "#0B6E6E"
     ACCENT_SOFT_VAR = "#E6F2F2"
     WARN_VAR = "#B54708"
-    BTN_BG_VAR = "#FFFFFF"
-    BUBBLE_BG_VAR = "#FFFFFF"
-    CHIP_BG_VAR = "#F1F5F9"
+    # iOS Frosted Glass Tokens (Light)
+    SIDEBAR_GLASS_BG = "rgba(255, 255, 255, 0.70)"
+    SIDEBAR_GLASS_BORDER = "rgba(255, 255, 255, 0.75)"
+    SIDEBAR_GLASS_SHADOW = "4px 0 28px rgba(15, 23, 42, 0.08)"
+    BUBBLE_GLASS_BG = "rgba(255, 255, 255, 0.72)"
+    BUBBLE_GLASS_BORDER = "rgba(255, 255, 255, 0.80)"
+    BUBBLE_GLASS_SHADOW = "0 18px 42px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.90)"
+    CHIP_GLASS_BG = "rgba(255, 255, 255, 0.55)"
+    BTN_GLASS_BG = "rgba(255, 255, 255, 0.72)"
 
 PLOT_FONT = dict(family="IBM Plex Sans, sans-serif", color=INK, size=12)
 
@@ -114,7 +126,7 @@ st.markdown(
         -webkit-font-smoothing: antialiased;
     }}
     header[data-testid="stHeader"] {{
-        background-color: var(--bg) !important;
+        background-color: transparent !important;
     }}
     .main .block-container {{
         max-width: 1320px;
@@ -122,6 +134,7 @@ st.markdown(
     }}
     #MainMenu, footer {{ visibility: hidden; }}
 
+    /* Theme Toggle Pill (iOS Frosted Glass) */
     div.st-key-theme_toggle_btn {{
         position: fixed !important;
         top: 56px !important;
@@ -135,13 +148,16 @@ st.markdown(
         min-height: 40px !important;
         padding: 0 !important;
         border-radius: 50% !important;
-        background-color: {BTN_BG_VAR} !important;
-        border: 1px solid var(--rule) !important;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18) !important;
+        background: {BTN_GLASS_BG} !important;
+        backdrop-filter: blur(20px) saturate(180%) !important;
+        -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+        border: 1px solid {SIDEBAR_GLASS_BORDER} !important;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14) !important;
         font-size: 18px !important;
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;
+        transition: transform 0.2s ease, border-color 0.2s ease !important;
     }}
     div.st-key-theme_toggle_btn button:hover {{
         border-color: var(--accent) !important;
@@ -175,8 +191,10 @@ st.markdown(
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        background: var(--surface);
-        border: 1px solid var(--rule);
+        background: {BTN_GLASS_BG};
+        backdrop-filter: blur(18px) saturate(180%);
+        -webkit-backdrop-filter: blur(18px) saturate(180%);
+        border: 1px solid {SIDEBAR_GLASS_BORDER};
         border-radius: 999px;
         padding: 5px 12px;
         font-size: 12px;
@@ -280,11 +298,31 @@ st.markdown(
     .good {{ color: var(--ok); font-weight: 600; }}
     .bad {{ color: var(--crit); font-weight: 600; }}
 
-    section[data-testid="stSidebar"],
-    section[data-testid="stSidebar"] > div {{
-        background: var(--surface) !important;
-        border-right: 1px solid var(--rule);
+    /* =========================================================
+       SIDEBAR DRAWER: iPHONE / iOS FROSTED GLASS
+       ========================================================= */
+    section[data-testid="stSidebar"] {{
+        background: {SIDEBAR_GLASS_BG} !important;
+        backdrop-filter: blur(26px) saturate(190%) !important;
+        -webkit-backdrop-filter: blur(26px) saturate(190%) !important;
+        border-right: 1px solid {SIDEBAR_GLASS_BORDER} !important;
+        box-shadow: {SIDEBAR_GLASS_SHADOW} !important;
         color: var(--ink);
+    }}
+    section[data-testid="stSidebar"] > div,
+    section[data-testid="stSidebar"] [data-testid="stSidebarContent"],
+    section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {{
+        background: transparent !important;
+    }}
+    section[data-testid="stSidebar"] input,
+    section[data-testid="stSidebar"] [data-baseweb="select"] > div,
+    section[data-testid="stSidebar"] [data-baseweb="input"] > div,
+    section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {{
+        background: {CHIP_GLASS_BG} !important;
+        backdrop-filter: blur(12px) !important;
+        -webkit-backdrop-filter: blur(12px) !important;
+        border: 1px solid {SIDEBAR_GLASS_BORDER} !important;
+        border-radius: 10px !important;
     }}
     section[data-testid="stSidebar"] label,
     section[data-testid="stSidebar"] p,
@@ -297,15 +335,17 @@ st.markdown(
         margin: 20px 0 8px 0;
         color: var(--ink);
         padding-bottom: 4px;
-        border-bottom: 1px solid var(--rule);
+        border-bottom: 1px solid {SIDEBAR_GLASS_BORDER};
     }}
     .side-note {{
         font-size: 12.5px;
         padding: 9px 12px;
-        border-radius: 6px;
+        border-radius: 10px;
         margin-top: 10px;
         border-left: 3px solid;
         line-height: 1.45;
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
     }}
     .side-note.ok {{ background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }}
     .side-note.err {{ background: var(--crit-bg); border-color: var(--crit); color: var(--crit); }}
@@ -1637,7 +1677,7 @@ st.markdown(
 )
 
 # ------------------------------------------------------------------
-# 16. NEX LIVING CLINICAL AI ASSISTANT (ZERO-API REASONING ENGINE)
+# 16. NEX LIVING CLINICAL AI ASSISTANT (iOS FROSTED GLASS)
 # ------------------------------------------------------------------
 ph_24h = ph_trajectory[-1]
 pao2_24h = pao2_trajectory[-1]
@@ -1830,9 +1870,9 @@ floating_orb_script = """
     }
     style.innerHTML = `
         @keyframes nexPulseAlert {
-            0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.65), 0 4px 14px rgba(23, 35, 58, 0.28); }
-            70% { box-shadow: 0 0 0 12px rgba(220, 38, 38, 0), 0 4px 14px rgba(23, 35, 58, 0.28); }
-            100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0), 0 4px 14px rgba(23, 35, 58, 0.28); }
+            0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.65), 0 8px 24px rgba(15, 23, 42, 0.25); }
+            70% { box-shadow: 0 0 0 12px rgba(220, 38, 38, 0), 0 8px 24px rgba(15, 23, 42, 0.25); }
+            100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0), 0 8px 24px rgba(15, 23, 42, 0.25); }
         }
         #nex-floating-root {
             position: fixed !important;
@@ -1846,25 +1886,28 @@ floating_orb_script = """
             align-items: center !important;
             gap: 10px !important;
             pointer-events: none !important;
-            font-family: 'IBM Plex Sans', sans-serif !important;
+            font-family: -apple-system, BlinkMacSystemFont, 'IBM Plex Sans', sans-serif !important;
         }
+        /* iPhone / iOS Frosted Glass Bubble */
         .nex-bubble {
             pointer-events: auto !important;
             opacity: 0;
-            transform: translateY(12px) scale(0.96);
+            transform: translateY(14px) scale(0.95);
             visibility: hidden;
             max-width: 410px;
             width: 90vw;
-            background: __BUBBLE_BG__;
+            background: __BUBBLE_GLASS__;
+            backdrop-filter: blur(28px) saturate(190%);
+            -webkit-backdrop-filter: blur(28px) saturate(190%);
             color: __BUBBLE_INK__;
-            border: 1px solid __BUBBLE_RULE__;
-            border-radius: 14px;
-            padding: 14px 16px;
+            border: 1px solid __BUBBLE_BORDER__;
+            border-radius: 22px;
+            padding: 15px 18px;
             font-size: 13px;
             line-height: 1.5;
             text-align: left;
-            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
-            transition: opacity 0.25s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.25s;
+            box-shadow: __BUBBLE_SHADOW__;
+            transition: opacity 0.26s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.26s;
         }
         .nex-bubble.open {
             opacity: 1;
@@ -1878,9 +1921,9 @@ floating_orb_script = """
             font-weight: 600;
             font-size: 12px;
             color: __BUBBLE_MUTED__;
-            padding-bottom: 8px;
-            margin-bottom: 8px;
-            border-bottom: 1px solid __BUBBLE_RULE__;
+            padding-bottom: 9px;
+            margin-bottom: 9px;
+            border-bottom: 1px solid __BUBBLE_BORDER__;
         }
         .nex-status-dot {
             display: inline-block;
@@ -1889,36 +1932,41 @@ floating_orb_script = """
             border-radius: 50%;
             margin-right: 6px;
             background: ${telemetry.is_alert ? '__CRIT__' : '__OK__'};
+            box-shadow: 0 0 8px ${telemetry.is_alert ? '__CRIT__' : '__OK__'};
         }
         .nex-response-area {
             max-height: 150px;
             overflow-y: auto;
             font-size: 13px;
-            line-height: 1.5;
+            line-height: 1.52;
             color: __BUBBLE_INK__;
-            margin-bottom: 10px;
+            margin-bottom: 11px;
         }
         .nex-chips {
             display: flex;
             flex-wrap: wrap;
             gap: 6px;
-            margin-bottom: 10px;
+            margin-bottom: 11px;
         }
         .nex-chip {
-            background: __CHIP_BG__;
+            background: __CHIP_GLASS__;
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
             color: __BUBBLE_INK__;
-            border: 1px solid __BUBBLE_RULE__;
+            border: 1px solid __BUBBLE_BORDER__;
             border-radius: 999px;
-            padding: 4px 10px;
+            padding: 5px 11px;
             font-size: 11.5px;
             font-weight: 500;
             cursor: pointer;
             font-family: inherit;
-            transition: all 0.15s ease;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+            transition: all 0.16s ease;
         }
         .nex-chip:hover {
             border-color: __ACCENT__;
             color: __ACCENT__;
+            transform: translateY(-1px);
         }
         .nex-input-row {
             display: flex;
@@ -1927,11 +1975,13 @@ floating_orb_script = """
         }
         .nex-input {
             flex: 1;
-            background: __CHIP_BG__;
+            background: __CHIP_GLASS__;
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
             color: __BUBBLE_INK__;
-            border: 1px solid __BUBBLE_RULE__;
-            border-radius: 8px;
-            padding: 7px 10px;
+            border: 1px solid __BUBBLE_BORDER__;
+            border-radius: 12px;
+            padding: 8px 12px;
             font-size: 12.5px;
             font-family: inherit;
             outline: none;
@@ -1942,14 +1992,16 @@ floating_orb_script = """
         .nex-mini-btn {
             background: __ACCENT__;
             color: #FFFFFF;
-            border: none;
-            border-radius: 8px;
-            padding: 7px 11px;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-radius: 12px;
+            padding: 8px 12px;
             font-size: 12px;
             font-weight: 600;
             cursor: pointer;
             font-family: inherit;
+            box-shadow: 0 2px 8px rgba(11, 110, 110, 0.25);
         }
+        /* iPhone Dynamic Island / Frosted Pill Button */
         .nex-btn {
             pointer-events: auto !important;
             position: relative;
@@ -1960,9 +2012,11 @@ floating_orb_script = """
             height: 48px;
             padding: 0;
             gap: 0;
-            background: #17233A;
+            background: rgba(23, 35, 58, 0.82);
+            backdrop-filter: blur(22px) saturate(180%);
+            -webkit-backdrop-filter: blur(22px) saturate(180%);
             color: #FFFFFF;
-            border: ${telemetry.is_alert ? '2px solid #EF4444' : 'none'};
+            border: ${telemetry.is_alert ? '1.5px solid #EF4444' : '1px solid rgba(255, 255, 255, 0.28)'};
             border-radius: 999px;
             font-size: 13.5px;
             font-weight: 500;
@@ -1971,7 +2025,7 @@ floating_orb_script = """
             overflow: hidden;
             white-space: nowrap;
             animation: ${telemetry.is_alert ? 'nexPulseAlert 2s infinite' : 'none'};
-            box-shadow: 0 4px 14px rgba(23, 35, 58, 0.28);
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.22);
             transition:
                 width 0.36s cubic-bezier(0.34, 1.45, 0.64, 1),
                 padding 0.36s cubic-bezier(0.34, 1.45, 0.64, 1),
@@ -1980,7 +2034,7 @@ floating_orb_script = """
                 box-shadow 0.2s ease;
         }
         .nex-btn:hover {
-            background: #0B6E6E;
+            background: rgba(11, 110, 110, 0.88);
         }
         .nex-btn svg {
             flex-shrink: 0;
@@ -1998,7 +2052,7 @@ floating_orb_script = """
             width: 168px;
             padding: 0 18px;
             gap: 9px;
-            background: #0B6E6E;
+            background: rgba(11, 110, 110, 0.85);
             animation: none;
         }
         .nex-btn.expanded .nex-btn-label {
@@ -2031,7 +2085,7 @@ floating_orb_script = """
             </div>
             <div class="nex-input-row">
                 <input id="nexQueryInput" class="nex-input" type="text" placeholder="Ask about pH, PaO₂, P/F, draw..." />
-                <button id="nexMicInputBtn" type="button" class="nex-mini-btn" title="Speak question" style="background:#334155;">🎙️</button>
+                <button id="nexMicInputBtn" type="button" class="nex-mini-btn" title="Speak question" style="background:rgba(51,65,85,0.85);">🎙️</button>
                 <button id="nexSendBtn" type="button" class="nex-mini-btn">Ask</button>
             </div>
         </div>
@@ -2195,5 +2249,5 @@ floating_orb_script = """
     parentDoc.addEventListener('click', parentWin._nexOutsideClickHandler);
 })();
 </script>
-""".replace("__TELEMETRY__", telemetry_json).replace("__BUBBLE_BG__", BUBBLE_BG_VAR).replace("__BUBBLE_INK__", INK).replace("__BUBBLE_RULE__", RULE).replace("__BUBBLE_MUTED__", MUTED).replace("__CHIP_BG__", CHIP_BG_VAR).replace("__ACCENT__", ACCENT_VAR).replace("__CRIT__", C_CRIT).replace("__OK__", C_OK)
+""".replace("__TELEMETRY__", telemetry_json).replace("__BUBBLE_GLASS__", BUBBLE_GLASS_BG).replace("__BUBBLE_INK__", INK).replace("__BUBBLE_BORDER__", BUBBLE_GLASS_BORDER).replace("__BUBBLE_SHADOW__", BUBBLE_GLASS_SHADOW).replace("__BUBBLE_MUTED__", MUTED).replace("__CHIP_GLASS__", CHIP_GLASS_BG).replace("__ACCENT__", ACCENT_VAR).replace("__CRIT__", C_CRIT).replace("__OK__", C_OK)
 components.html(floating_orb_script, height=0)
