@@ -17,7 +17,7 @@ import torch.nn as nn
 # ------------------------------------------------------------------
 st.set_page_config(
     page_title="CDSS - ICU Blood Gas Predictor",
-    page_icon="🩺",
+    page_icon="nex_logo.png",
     layout="wide",
     initial_sidebar_state="auto",  # Auto-sorok sidebar di phone/tablet, buka di desktop
 )
