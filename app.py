@@ -22,28 +22,26 @@ st.set_page_config(
 )
 import streamlit as st
 
-# 1. Tetapkan default tema (Dark Mode sebagai lalai)
+# 1. Tetapkan default tema (Dark Mode = True)
 if "dark_mode" not in st.session_state:
     st.session_state.dark_mode = True
 
-# 2. Butang Settings (Popover) di penjuru atas kanan
-col_spacer, col_settings = st.columns([8.5, 1.5])
-with col_settings:
-    with st.popover("⚙️ Settings", use_container_width=True):
-        st.markdown("**Paparan Antaramuka**")
-        st.session_state.dark_mode = st.toggle(
-            "🌙 Dark Mode", 
-            value=st.session_state.dark_mode
-        )
+# 2. Tentukan ikon berdasarkan mod semasa (Bulan untuk Dark, Lampu untuk Light)
+theme_icon = "🌙" if st.session_state.dark_mode else "💡"
 
-# 3. Skema Warna Dinamik (Dark vs Light)
+# 3. Butang tunggal dengan key khas supaya boleh digayakan di penjuru atas kanan
+if st.button(theme_icon, key="theme_toggle_btn", help="Tukar Dark / Light Mode"):
+    st.session_state.dark_mode = not st.session_state.dark_mode
+    st.rerun()
+
+# 4. Skema warna dinamik
 if st.session_state.dark_mode:
     bg_color = "#0B1120"
     sidebar_bg = "#0F172A"
     card_bg = "#131C31"
     border_color = "#1E293B"
     text_color = "#F8FAFC"
-    subtext_color = "#94A3B8"
+    btn_bg = "#1E293B"
     plotly_template = "plotly_dark"
 else:
     bg_color = "#F1F5F9"
@@ -51,13 +49,44 @@ else:
     card_bg = "#FFFFFF"
     border_color = "#CBD5E1"
     text_color = "#0F172A"
-    subtext_color = "#475569"
+    btn_bg = "#FFFFFF"
     plotly_template = "plotly_white"
 
-# 4. Suntik CSS Dinamik ke Seluruh Aplikasi
+# 5. CSS: Posisikan butang bulat di penjuru atas kanan + tukar tema keseluruhan
 st.markdown(f"""
 <style>
-    /* Latar belakang utama & sidebar */
+    /* Posisi terapung di penjuru atas kanan skrin (bawah bar header Streamlit) */
+    div.st-key-theme_toggle_btn {{
+        position: fixed !important;
+        top: 58px !important;
+        right: 16px !important;
+        z-index: 999999 !important;
+        width: auto !important;
+    }}
+
+    /* Bentuk butang bulat kecil & kemas */
+    div.st-key-theme_toggle_btn button {{
+        width: 42px !important;
+        height: 42px !important;
+        min-height: 42px !important;
+        padding: 0 !important;
+        border-radius: 50% !important;
+        background-color: {btn_bg} !important;
+        border: 1.5px solid {border_color} !important;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25) !important;
+        font-size: 20px !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        transition: transform 0.2s ease, background-color 0.3s ease !important;
+    }}
+
+    div.st-key-theme_toggle_btn button:hover {{
+        transform: scale(1.1);
+        border-color: #38BDF8 !important;
+    }}
+
+    /* Warna latar belakang utama & sidebar */
     .stApp {{
         background-color: {bg_color};
         color: {text_color};
@@ -68,21 +97,19 @@ st.markdown(f"""
         border-right: 1px solid {border_color};
     }}
     
-    /* Warna teks label & tajuk */
+    /* Warna teks & kad metrik */
     h1, h2, h3, h4, p, span, label {{
         color: {text_color} !important;
     }}
-    
-    /* Kad Metrik & Kotak Custom */
     div[data-testid="stMetric"], .custom-card {{
         background-color: {card_bg} !important;
         border: 1px solid {border_color} !important;
         border-radius: 12px;
         padding: 14px;
-        transition: all 0.3s ease;
     }}
 </style>
 """, unsafe_allow_html=True)
+
 
 KPA_TO_MMHG = 7.50062
 
