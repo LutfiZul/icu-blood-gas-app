@@ -1550,7 +1550,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 # ------------------------------------------------------------------
-# 16. VIEWPORT DETECTOR & NEX VOICE BRIEFING BUTTON (CENTERED)
+# 16. VIEWPORT DETECTOR & MORPHING NEX VOICE BUTTON
 # ------------------------------------------------------------------
 telemetry_payload = {
     "patient_id": str(patient_record.get("patient_id") or "Active Patient"),
@@ -1622,18 +1622,26 @@ floating_orb_script = """
         }
         .nex-bubble {
             pointer-events: auto !important;
-            display: none;
+            opacity: 0;
+            transform: translateY(10px) scale(0.96);
+            visibility: hidden;
             max-width: 360px;
             width: 88vw;
             background: #FFFFFF;
             color: #17233A;
             border: 1px solid #D9DFE6;
-            border-radius: 8px;
-            padding: 12px 14px;
+            border-radius: 10px;
+            padding: 12px 15px;
             font-size: 13px;
             line-height: 1.5;
             text-align: center;
-            box-shadow: 0 6px 20px rgba(23, 35, 58, 0.14);
+            box-shadow: 0 8px 24px rgba(23, 35, 58, 0.16);
+            transition: opacity 0.25s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.25s;
+        }
+        .nex-bubble.open {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+            visibility: visible;
         }
         .nex-bubble .nex-head {
             display: flex;
@@ -1644,38 +1652,76 @@ floating_orb_script = """
             color: #5B6779;
             margin-bottom: 4px;
         }
+
+        /* Default State: Bulat (Circle + Mic Icon) */
         .nex-btn {
             pointer-events: auto !important;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 8px;
+            width: 48px;
+            height: 48px;
+            padding: 0;
+            gap: 0;
             background: #17233A;
             color: #FFFFFF;
             border: none;
             border-radius: 999px;
-            padding: 10px 18px;
-            font-size: 13px;
+            font-size: 13.5px;
             font-weight: 500;
             cursor: pointer;
             font-family: inherit;
-            box-shadow: 0 3px 12px rgba(23, 35, 58, 0.25);
-            transition: background 0.15s ease, transform 0.15s ease;
+            overflow: hidden;
+            white-space: nowrap;
+            box-shadow: 0 4px 14px rgba(23, 35, 58, 0.28);
+            transition:
+                width 0.36s cubic-bezier(0.34, 1.45, 0.64, 1),
+                padding 0.36s cubic-bezier(0.34, 1.45, 0.64, 1),
+                gap 0.36s cubic-bezier(0.34, 1.45, 0.64, 1),
+                background-color 0.2s ease,
+                box-shadow 0.2s ease;
         }
-        .nex-btn:hover { background: #0B6E6E; transform: translateY(-1px); }
-        .nex-btn:focus-visible { outline: 2px solid #0B6E6E; outline-offset: 2px; }
+        .nex-btn:hover {
+            background: #0B6E6E;
+            box-shadow: 0 6px 18px rgba(11, 110, 110, 0.35);
+        }
+        .nex-btn svg {
+            flex-shrink: 0;
+            transition: transform 0.3s ease;
+        }
+        .nex-btn-label {
+            max-width: 0;
+            opacity: 0;
+            overflow: hidden;
+            display: inline-block;
+            transition:
+                max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 0.22s ease;
+        }
 
-        /* Kekalkan di tengah bawah pada Phone juga */
+        /* Expanded State: Lebar + Teks "Nex Assistant" */
+        .nex-btn.expanded {
+            width: 164px;
+            padding: 0 18px;
+            gap: 9px;
+            background: #0B6E6E;
+        }
+        .nex-btn.expanded .nex-btn-label {
+            max-width: 120px;
+            opacity: 1;
+        }
+
+        /* Phone adjustments */
         body.mode-phone #nex-floating-root {
             bottom: 14px !important;
-            left: 50% !important;
-            right: auto !important;
-            transform: translateX(-50%) !important;
-            align-items: center !important;
         }
         body.mode-phone .nex-btn {
-            padding: 9px 15px;
-            font-size: 12.5px;
+            width: 44px;
+            height: 44px;
+        }
+        body.mode-phone .nex-btn.expanded {
+            width: 156px;
+            padding: 0 16px;
         }
     `;
 
@@ -1689,13 +1735,13 @@ floating_orb_script = """
             </div>
             <div id="nexBubbleContent"></div>
         </div>
-        <button id="nexOrbTrigger" class="nex-btn" type="button">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <button id="nexOrbTrigger" class="nex-btn" type="button" aria-label="Nex Assistant">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
                 <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
                 <line x1="12" y1="19" x2="12" y2="22"></line>
             </svg>
-            Voice briefing
+            <span class="nex-btn-label">Nex Assistant</span>
         </button>
     `;
     parentDoc.body.appendChild(root);
@@ -1708,10 +1754,6 @@ floating_orb_script = """
     const bubbleContent = parentDoc.getElementById('nexBubbleContent');
     const closeBtn = parentDoc.getElementById('nexCloseBtn');
 
-    if (closeBtn) {
-        closeBtn.onclick = () => { bubbleBox.style.display = "none"; };
-    }
-
     function speak(text) {
         if (!('speechSynthesis' in parentWin)) return;
         parentWin.speechSynthesis.cancel();
@@ -1723,8 +1765,10 @@ floating_orb_script = """
         parentWin.speechSynthesis.speak(utter);
     }
 
-    btn.onclick = () => {
-        bubbleBox.style.display = "block";
+    function openAssistant() {
+        btn.classList.add('expanded');
+        bubbleBox.classList.add('open');
+
         let statusMsg = "";
         if (telemetry.critical_hours.length > 0) {
             statusMsg = "Warning Doctor. BiLSTM forecasts critical levels for " + telemetry.patient_id +
@@ -1736,7 +1780,46 @@ floating_orb_script = """
         }
         bubbleContent.innerText = statusMsg;
         speak(statusMsg);
+    }
+
+    function closeAssistant() {
+        btn.classList.remove('expanded');
+        bubbleBox.classList.remove('open');
+        if ('speechSynthesis' in parentWin) {
+            parentWin.speechSynthesis.cancel();
+        }
+    }
+
+    // Tekan butang mic -> Kembang jadi lebar + "Nex Assistant"
+    btn.onclick = (e) => {
+        e.stopPropagation();
+        openAssistant();
     };
+
+    // Elak tertutup kalau klik dalam kotak mesej
+    bubbleBox.onclick = (e) => {
+        e.stopPropagation();
+    };
+
+    // Tekan butang X -> Kecut balik jadi bulat
+    if (closeBtn) {
+        closeBtn.onclick = (e) => {
+            e.stopPropagation();
+            closeAssistant();
+        };
+    }
+
+    // Tekan tempat lain di luar butang/kotak -> Auto kecut balik jadi bulat
+    if (parentWin._nexOutsideClickHandler) {
+        parentDoc.removeEventListener('click', parentWin._nexOutsideClickHandler);
+    }
+    parentWin._nexOutsideClickHandler = function(e) {
+        const floatingRoot = parentDoc.getElementById('nex-floating-root');
+        if (floatingRoot && !floatingRoot.contains(e.target)) {
+            closeAssistant();
+        }
+    };
+    parentDoc.addEventListener('click', parentWin._nexOutsideClickHandler);
 })();
 </script>
 """.replace("__TELEMETRY__", telemetry_json)
