@@ -136,7 +136,6 @@ st.markdown(
     }}
     #MainMenu, footer {{ visibility: hidden; }}
 
-    /* Sorok input bridge komunikasi antara JS bubble & Gemini Python */
     div.st-key-nex_bridge_input {{
         position: fixed !important;
         left: -9999px !important;
@@ -148,7 +147,6 @@ st.markdown(
         pointer-events: none !important;
     }}
 
-    /* Theme Toggle Pill (iOS Frosted Glass) */
     div.st-key-theme_toggle_btn {{
         position: fixed !important;
         top: 56px !important;
@@ -312,9 +310,6 @@ st.markdown(
     .good {{ color: var(--ok); font-weight: 600; }}
     .bad {{ color: var(--crit); font-weight: 600; }}
 
-    /* =========================================================
-       SIDEBAR DRAWER: iPHONE / iOS FROSTED GLASS
-       ========================================================= */
     section[data-testid="stSidebar"] {{
         background: {SIDEBAR_GLASS_BG} !important;
         backdrop-filter: blur(26px) saturate(190%) !important;
@@ -1774,10 +1769,15 @@ else:
 
 def get_gemini_api_key():
     try:
-        if "GEMINI_API_KEY" in st.secrets:
-            return str(st.secrets["GEMINI_API_KEY"]).strip()
-        if "gemini" in st.secrets and "api_key" in st.secrets["gemini"]:
-            return str(st.secrets["gemini"]["api_key"]).strip()
+        for k in ["GEMINI_API_KEY", "gemini_api_key", "GOOGLE_API_KEY"]:
+            if k in st.secrets and str(st.secrets[k]).strip():
+                return str(st.secrets[k]).strip()
+        for section in st.secrets.values():
+            if hasattr(section, "get"):
+                for k in ["GEMINI_API_KEY", "gemini_api_key", "api_key", "GOOGLE_API_KEY"]:
+                    val = section.get(k)
+                    if val and str(val).strip():
+                        return str(val).strip()
     except Exception:
         pass
     return os.environ.get("GEMINI_API_KEY", "").strip()
@@ -1788,7 +1788,7 @@ GEMINI_READY = bool(GEMINI_KEY)
 
 
 def ask_gemini_clinical(user_question, chat_history):
-    """Panggil Gemini 2.5 Flash dengan konteks pesakit aktif secara langsung."""
+    """Panggil model Gemini aktif secara dinamik dengan fallback ke gemini-2.5-flash / gemini-2.0-flash."""
     if not GEMINI_READY:
         q = user_question.lower()
         if any(w in q for w in ["ph", "acid", "alkal", "hco3", "paco2", "co2"]):
@@ -1842,22 +1842,47 @@ CLINICAL COMMUNICATION RULES:
             types.Content(role="user", parts=[types.Part.from_text(text=user_question)])
         )
 
-        response = client.models.generate_content(
-            model="gemini-2.5-flash-lite",
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                temperature=0.35,
-                max_output_tokens=300,
-            ),
+        available_models = []
+        try:
+            for m in client.models.list():
+                m_name = getattr(m, "name", "")
+                if "gemini" in m_name.lower() and "flash" in m_name.lower():
+                    available_models.append(m_name.replace("models/", ""))
+        except Exception:
+            pass
+
+        model_candidates = list(
+            dict.fromkeys(available_models + ["gemini-2.5-flash", "gemini-2.0-flash"])
         )
+
+        response = None
+        last_err = None
+        for m_name in model_candidates:
+            try:
+                response = client.models.generate_content(
+                    model=m_name,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt,
+                        temperature=0.35,
+                        max_output_tokens=300,
+                    ),
+                )
+                if response and (response.text or "").strip():
+                    break
+            except Exception as e_model:
+                last_err = e_model
+                continue
+
+        if response is None:
+            raise last_err if last_err else RuntimeError("No Gemini model available")
+
         reply_text = (response.text or "").strip()
         return reply_text if reply_text else live_briefing
     except Exception as e:
         return f"Gemini connection note: {str(e)[:120]}. Fallback summary: {live_briefing}"
 
 
-# Hidden Streamlit Input Bridge
 bridge_raw = st.text_input(
     "nex_bridge_signal",
     key="nex_bridge_input",
@@ -2242,7 +2267,7 @@ floating_orb_script = r"""
             .replace(/>/g, '&gt;');
         return escaped
             .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-            .replace(/\n/g, '<br>');
+            .split('\n').join('<br>');
     }
 
     function speak(text) {
