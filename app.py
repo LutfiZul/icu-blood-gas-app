@@ -564,7 +564,7 @@ class BiLSTMModel(nn.Module):
         return self.fc(context), weights
 
 
-@st.cache_resource(show_spinner=False)
+@@st.cache_resource(show_spinner=False)
 def load_trained_pipeline():
     model_path = os.path.join("models", "bilstm_attention_cdss.pt")
     scaler_x_path = os.path.join("models", "scaler_features.pkl")
@@ -604,8 +604,7 @@ def get_bq_client():
             return None, "Missing [gcp_service_account] in Streamlit Secrets"
         creds_dict = dict(st.secrets["gcp_service_account"])
         if "private_key" in creds_dict:
-            creds_dict["private_key"] = creds_dict["private_key"].replace("\n", "
-")
+            creds_dict["private_key"] = creds_dict["private_key"].replace("\\n", "\n")
         credentials = service_account.Credentials.from_service_account_info(creds_dict)
         proj_id = creds_dict.get("project_id", "cdss-icu")
         client = bigquery.Client(credentials=credentials, project=proj_id)
