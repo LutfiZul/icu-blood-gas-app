@@ -56,7 +56,7 @@ if IS_DARK:
     SIDEBAR_GLASS_BG = "rgba(15, 23, 42, 0.48)"
     SIDEBAR_GLASS_BORDER = "rgba(255, 255, 255, 0.20)"
     SIDEBAR_GLASS_SHADOW = "4px 0 32px rgba(0, 0, 0, 0.45), inset -1px 0 0 rgba(255, 255, 255, 0.14)"
-    BUBBLE_GLASS_BG = "rgba(15, 23, 42, 0.58)"
+    BUBBLE_GLASS_BG = "rgba(15, 23, 42, 0.40)"
     BUBBLE_GLASS_BORDER = "rgba(255, 255, 255, 0.24)"
     BUBBLE_GLASS_SHADOW = "0 24px 48px rgba(0, 0, 0, 0.55), inset 0 1.5px 1px rgba(255, 255, 255, 0.32)"
     CHIP_GLASS_BG = "rgba(255, 255, 255, 0.08)"
@@ -84,7 +84,7 @@ else:
     SIDEBAR_GLASS_BG = "rgba(255, 255, 255, 0.52)"
     SIDEBAR_GLASS_BORDER = "rgba(255, 255, 255, 0.85)"
     SIDEBAR_GLASS_SHADOW = "4px 0 30px rgba(15, 23, 42, 0.08), inset -1px 0 0 rgba(255, 255, 255, 0.90)"
-    BUBBLE_GLASS_BG = "rgba(255, 255, 255, 0.65)"
+    BUBBLE_GLASS_BG = "rgba(255, 255, 255, 0.46)"
     BUBBLE_GLASS_BORDER = "rgba(255, 255, 255, 0.88)"
     BUBBLE_GLASS_SHADOW = "0 20px 44px rgba(15, 23, 42, 0.16), inset 0 1.5px 1px rgba(255, 255, 255, 0.95)"
     CHIP_GLASS_BG = "rgba(255, 255, 255, 0.45)"
@@ -161,6 +161,28 @@ st.markdown(
         transform: scale(1.06);
     }}
 
+    @keyframes nexGlassSpringIn {{
+        0% {{
+            opacity: 0;
+            transform: translateX(-50%) translateY(28px) scale(0.84);
+            filter: blur(8px);
+        }}
+        100% {{
+            opacity: 1;
+            transform: translateX(-50%) translateY(0) scale(1);
+            filter: blur(0px);
+        }}
+    }}
+
+    @keyframes nexMicBreath {{
+        0%, 100% {{
+            box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28), inset 0 1.5px 1px rgba(255, 255, 255, 0.42);
+        }}
+        50% {{
+            box-shadow: 0 12px 34px rgba(11, 110, 110, 0.48), inset 0 1.5px 1px rgba(255, 255, 255, 0.55);
+        }}
+    }}
+
     /* Floating Nex Assistant Trigger Pill (Bottom Center iOS Liquid Glass) */
     div.st-key-nex_toggle_btn {{
         position: fixed !important;
@@ -169,44 +191,84 @@ st.markdown(
         transform: translateX(-50%) !important;
         z-index: 9999998 !important;
         width: auto !important;
+        transition: all 0.44s cubic-bezier(0.34, 1.42, 0.64, 1) !important;
     }}
     div.st-key-nex_toggle_btn button {{
         border-radius: 999px !important;
-        padding: 10px 22px !important;
-        min-height: 46px !important;
-        background: rgba(11, 110, 110, 0.85) !important;
-        backdrop-filter: blur(24px) saturate(200%) !important;
-        -webkit-backdrop-filter: blur(24px) saturate(200%) !important;
+        padding: 0 !important;
+        width: 50px !important;
+        min-width: 50px !important;
+        height: 50px !important;
+        min-height: 50px !important;
+        background: rgba(18, 28, 48, 0.54) !important;
+        backdrop-filter: blur(30px) saturate(215%) !important;
+        -webkit-backdrop-filter: blur(30px) saturate(215%) !important;
         color: #FFFFFF !important;
-        border: 1px solid rgba(255, 255, 255, 0.35) !important;
-        box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28), inset 0 1.5px 1px rgba(255, 255, 255, 0.35) !important;
+        border: 1px solid rgba(255, 255, 255, 0.38) !important;
+        animation: nexMicBreath 3.2s infinite ease-in-out !important;
         font-weight: 600 !important;
-        font-size: 14px !important;
-        letter-spacing: -0.1px !important;
-        transition: all 0.28s cubic-bezier(0.34, 1.38, 0.64, 1) !important;
+        font-size: 18px !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        overflow: hidden !important;
+        white-space: nowrap !important;
+        transition:
+            width 0.44s cubic-bezier(0.34, 1.42, 0.64, 1),
+            min-width 0.44s cubic-bezier(0.34, 1.42, 0.64, 1),
+            padding 0.44s cubic-bezier(0.34, 1.42, 0.64, 1),
+            background 0.28s ease,
+            transform 0.28s cubic-bezier(0.34, 1.42, 0.64, 1),
+            box-shadow 0.28s ease !important;
     }}
     div.st-key-nex_toggle_btn button:hover {{
-        background: rgba(11, 110, 110, 0.96) !important;
+        width: 174px !important;
+        min-width: 174px !important;
+        padding: 0 20px !important;
+        font-size: 14px !important;
+        background: rgba(11, 110, 110, 0.72) !important;
         transform: scale(1.04) !important;
     }}
+    div.st-key-nex_toggle_btn button:active {{
+        transform: scale(0.92) !important;
+    }}
 
-    /* Native Nex Clinical AI Frosted Glass Drawer/Card */
+    /* When open: expanded pill capsule */
+    body.nex-is-open div.st-key-nex_toggle_btn button {{
+        width: 178px !important;
+        min-width: 178px !important;
+        padding: 0 20px !important;
+        font-size: 14px !important;
+        background: rgba(11, 110, 110, 0.76) !important;
+        animation: none !important;
+        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.32), inset 0 1.5px 1px rgba(255, 255, 255, 0.45) !important;
+    }}
+
+    /* Native Nex Clinical AI iOS Liquid Glass Panel */
     div.st-key-nex_glass_panel {{
         position: fixed !important;
-        bottom: 78px !important;
+        bottom: 80px !important;
         left: 50% !important;
         transform: translateX(-50%) !important;
+        transform-origin: bottom center !important;
         width: min(440px, 92vw) !important;
         max-height: 68vh !important;
         overflow-y: auto !important;
         z-index: 9999997 !important;
         background: {BUBBLE_GLASS_BG} !important;
-        backdrop-filter: blur(34px) saturate(210%) !important;
-        -webkit-backdrop-filter: blur(34px) saturate(210%) !important;
+        backdrop-filter: blur(38px) saturate(220%) !important;
+        -webkit-backdrop-filter: blur(38px) saturate(220%) !important;
         border: 1px solid {BUBBLE_GLASS_BORDER} !important;
-        border-radius: 24px !important;
+        border-radius: 26px !important;
         padding: 16px 18px !important;
         box-shadow: {BUBBLE_GLASS_SHADOW} !important;
+        animation: nexGlassSpringIn 0.42s cubic-bezier(0.22, 1.22, 0.36, 1) forwards !important;
+        transition: opacity 0.25s ease, transform 0.30s cubic-bezier(0.4, 0, 0.2, 1) !important;
+    }}
+    div.st-key-nex_glass_panel.nex-closing {{
+        opacity: 0 !important;
+        transform: translateX(-50%) translateY(24px) scale(0.82) !important;
+        pointer-events: none !important;
     }}
     div.st-key-nex_glass_panel button {{
         border-radius: 999px !important;
@@ -461,6 +523,7 @@ st.markdown(
             width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important;
         }}
         div.st-key-nex_toggle_btn {{ bottom: 14px !important; }}
+        div.st-key-nex_toggle_btn button {{ width: 46px !important; min-width: 46px !important; height: 46px !important; min-height: 46px !important; }}
         div.st-key-nex_glass_panel {{ bottom: 68px !important; }}
     }}
 
@@ -484,8 +547,7 @@ def side_h(text):
     st.sidebar.markdown(f'<div class="side-h">{text}</div>', unsafe_allow_html=True)
 
 
-def side_note(message, kind="info"):
-    st.sidebar.markdown(f'<div class="side-note {kind}">{message}</div>', unsafe_allow_html=True)
+st.sidebar.markdown(f'<div class="side-note {kind}">{message}</div>', unsafe_allow_html=True)
 
 
 def show_upload_success(message="File uploaded."):
@@ -1993,7 +2055,47 @@ if st.session_state.nex_open:
                     st.session_state.nex_chats_by_pid[detected_pid] = patient_chat_history[-16:]
                     st.rerun()
 
-btn_label = "🎙️ Nex Assistant" if not st.session_state.nex_open else "✕ Close Nex"
-if st.button(btn_label, key="nex_toggle_btn"):
+btn_label = "🎙️" if not st.session_state.nex_open else "🎙️ Nex Assistant"
+if st.button(btn_label, key="nex_toggle_btn", help="Nex Clinical AI Assistant"):
     st.session_state.nex_open = not st.session_state.nex_open
     st.rerun()
+
+import streamlit.components.v1 as _components
+_is_open_js = "true" if st.session_state.nex_open else "false"
+_components.html(
+    f"""
+    <script>
+    (function() {{
+        const pDoc = window.parent.document;
+        const isOpen = {_is_open_js};
+        if (isOpen) {{
+            pDoc.body.classList.add('nex-is-open');
+        }} else {{
+            pDoc.body.classList.remove('nex-is-open');
+        }}
+        const toggleWrap = pDoc.querySelector('div.st-key-nex_toggle_btn button');
+        if (toggleWrap) {{
+            if (!isOpen) {{
+                toggleWrap.onmouseenter = function() {{ this.textContent = '🎙️ Nex Assistant'; }};
+                toggleWrap.onmouseleave = function() {{ this.textContent = '🎙️'; }};
+            }} else {{
+                toggleWrap.onmouseenter = null;
+                toggleWrap.onmouseleave = null;
+                toggleWrap.textContent = '🎙️ Nex Assistant';
+            }}
+        }}
+        const closeBtn = pDoc.querySelector('div.st-key-nex_close_inner_btn button');
+        if (closeBtn && !closeBtn.dataset.animBound) {{
+            closeBtn.dataset.animBound = '1';
+            closeBtn.addEventListener('click', function() {{
+                const panel = pDoc.querySelector('div.st-key-nex_glass_panel');
+                if (panel) panel.classList.add('nex-closing');
+                pDoc.body.classList.remove('nex-is-open');
+                if (toggleWrap) toggleWrap.textContent = '🎙️';
+            }}, true);
+        }}
+    }})();
+    </script>
+    """,
+    height=0,
+)
