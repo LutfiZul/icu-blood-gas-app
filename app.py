@@ -564,7 +564,7 @@ class BiLSTMModel(nn.Module):
         return self.fc(context), weights
 
 
-@@st.cache_resource(show_spinner=False)
+@st.cache_resource(show_spinner=False)
 def load_trained_pipeline():
     model_path = os.path.join("models", "bilstm_attention_cdss.pt")
     scaler_x_path = os.path.join("models", "scaler_features.pkl")
