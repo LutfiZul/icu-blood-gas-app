@@ -179,6 +179,28 @@ st.markdown(
         padding-inline: 1.125rem;
         white-space: nowrap;
     }}
+    @keyframes nex-glow {{
+        from {{ opacity: 0.65; transform: scale(1); }}
+        to {{ opacity: 0; transform: scale(1.08, 1.28); }}
+    }}
+    @media (prefers-reduced-motion: no-preference) {{
+        .st-key-nex_toggle_btn button {{
+            position: relative;
+            transition: transform 160ms ease, border-color 160ms ease, color 160ms ease;
+        }}
+        .st-key-nex_toggle_btn button::after {{
+            content: "";
+            position: absolute;
+            inset: -2px;
+            border: 1px solid var(--accent);
+            border-radius: inherit;
+            box-shadow: 0 0 14px var(--accent);
+            pointer-events: none;
+            opacity: 0;
+            animation: nex-glow 2.2s ease-out 2;
+        }}
+        .st-key-nex_toggle_btn button:active {{ transform: scale(0.97); }}
+    }}
     .st-key-nex_glass_panel {{
         position: fixed;
         inset-inline-start: 50%;
