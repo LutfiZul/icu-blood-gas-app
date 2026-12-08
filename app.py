@@ -201,10 +201,9 @@ st.markdown(
     }}
     .st-key-nex_toggle_btn button::before {{
         content: "";
-        flex: 0 0 36px;
-        block-size: 28px;
-        border-radius: 8px;
-        background: #000 url("./app/static/nex_logo.png") center / contain no-repeat;
+        flex: 0 0 40px;
+        block-size: 40px;
+        background: url("./app/static/nex-sparkle.png") center / contain no-repeat;
     }}
     .st-key-nex_toggle_btn button > div > [aria-hidden="true"] {{ display: none; }}
     .st-key-nex_toggle_btn button [data-testid="stMarkdownContainer"] {{
