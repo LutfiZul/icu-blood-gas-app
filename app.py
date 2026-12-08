@@ -113,7 +113,10 @@ DARK_WIDGET_STYLES = """
     }
 
     [data-testid="stSidebar"] :is([data-baseweb="input"], [data-baseweb="select"]) > div,
-    [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"],
+    [data-testid="stSidebar"] :is([data-testid="stTextInputRootElement"],
+        [data-testid="stNumberInputContainer"], [data-testid="stFileUploaderDropzone"]),
+    [data-testid="stSidebar"] [data-testid="stSelectbox"] div:has(> input[role="combobox"]),
+    .st-key-nex_glass_panel [data-testid="stChatInput"] > div:has(textarea),
     .st-key-nex_glass_panel [data-testid="stChatInput"] [data-baseweb="textarea"] {
         color: var(--ink) !important;
         background: var(--field) !important;
@@ -131,8 +134,17 @@ DARK_WIDGET_STYLES = """
         opacity: 1;
     }
     [data-testid="stSidebar"] [data-baseweb="input"]:focus-within > div,
-    [data-testid="stSidebar"] [data-baseweb="select"]:focus-within > div {
+    [data-testid="stSidebar"] [data-baseweb="select"]:focus-within > div,
+    [data-testid="stSidebar"] :is([data-testid="stTextInputRootElement"], [data-testid="stNumberInputContainer"]):focus-within,
+    [data-testid="stSidebar"] [data-testid="stSelectbox"] div:has(> input[role="combobox"]:focus),
+    .st-key-nex_glass_panel [data-testid="stChatInput"] > div:has(textarea:focus) {
         border-color: var(--accent) !important;
+    }
+    .st-key-nex_glass_panel {
+        background-color: rgba(19, 31, 54, .97);
+    }
+    .st-key-nex_glass_panel [data-testid="stChatInput"] textarea {
+        background: transparent;
     }
     [data-testid="stSidebar"] button:is([kind="secondary"], [data-testid="stBaseButton-secondary"]) {
         color: var(--ink) !important;
@@ -2251,6 +2263,12 @@ def local_clinical_reply(user_question):
         ans = oxygenation_msg
     elif any(w in q for w in ["shap", "vent", "fio2", "rr", "anfis"]):
         ans = shap_vent_msg
+    elif any(w in q for w in ["peritonitis", "peritoneal", "fecal", "faecal", "perforation", "source control"]):
+        ans = (
+            "Fecal peritonitis is a complicated intra-abdominal infection. ABG trends can describe "
+            "acid-base status, ventilation and oxygenation, but do not establish infection severity "
+            "or whether source control was adequate. Interpret the trend with bedside findings and the surgical team."
+        )
     elif any(w in q for w in ["shock", "hr", "heart", "hemo", "spo2"]):
         ans = hemo_msg
     else:
@@ -2264,26 +2282,25 @@ def ask_gemini_clinical(user_question, chat_history):
     try:
         from google.genai import types
 
-        system_prompt = f"""You are Nex Clinical AI, an intelligent ICU clinical decision support copilot powered by Gemini inside a Fecal Peritonitis Arterial Blood Gas (ABG) Forecasting Dashboard (UiTM Pasir Gudang).
+        system_prompt = f"""You are Nex Clinical AI, powered by Gemini, for the UiTM Pasir Gudang ICU ABG dashboard. Your scope is adult arterial blood gas interpretation, oxygenation and ventilation, and the relationship of these findings to fecal (faecal) peritonitis and its ICU course.
 
-ACTIVE PATIENT TELEMETRY (LIVE):
-- Patient ID: {detected_pid}
-- Demographics: Age {patient_record.get('age', 'Unknown')}, Sex {patient_record.get('gender', 'Unknown')}, Weight {patient_record.get('weight_kg', 'Unknown')} kg, Height {patient_record.get('height_cm', 'Unknown')} cm, Body Temp {patient_record.get('body_temp_c', 'Unknown')} °C
+ACTIVE PATIENT TELEMETRY:
+- Clinical context: Age {patient_record.get('age', 'Unknown')}, body temperature {patient_record.get('body_temp_c', 'Unknown')} °C
 - Hour 0 Baseline ABG: pH = {ph_0}, PaO2 = {pao2_0} mmHg, PaCO2 = {paco2_0} mmHg, HCO3- = {hco3_val} mmol/L
 - Current Vitals & Ventilator: HR = {hr} bpm, SpO2 = {spo2}%, RR = {rr} bpm, FiO2 = {fio2}%
 - Derived Clinical Indices: P/F Ratio = {pf_val if pf_val is not None else 'N/A'} mmHg, A-a Gradient = {aa_val if aa_val is not None else 'N/A'} mmHg, Shock Index = {si_val if si_val is not None else 'N/A'}
 - 24-Hour BiLSTM-Attention Forecast: PaO2 = {pao2_24h} mmHg, pH = {ph_24h}, PaCO2 = {paco2_24h} mmHg
 - SOPAVent 24h Mechanistic Simulation PaO2: {sopavent_trajectory[-1]} mmHg
-- Targeted Blood Draw Alert Hours: {', '.join(map(str, critical_sampling_hours)) if critical_sampling_hours else 'None (Stable within guardrails: PaO2 >= 70, pH 7.30-7.50, PaCO2 30-50)'}
+- Forecast checkpoints crossing dashboard alert thresholds: {', '.join(map(str, critical_sampling_hours)) if critical_sampling_hours else 'None'}
 - Top SHAP Feature Driver: {top_feature} (impact {top_val})
 - ANFIS Fuzzy Surface Estimated PaO2 at current FiO2/RR: {est_surface_pao2} mmHg
 
-CLINICAL COMMUNICATION RULES:
-1. Respond naturally and concisely (2-4 sentences unless the clinician asks for a detailed breakdown) so it fits cleanly in a bedside clinical chat bubble.
-2. Reply in the same language the clinician uses (English or Bahasa Melayu).
-3. Ground every number and physiological interpretation strictly in the active patient telemetry above.
-4. Provide actionable ICU clinical reasoning while reminding that final bedside decisions rest with the attending physician.
-5. Avoid heavy markdown formatting (no tables or headings); plain text or brief bold highlights only."""
+INTERPRETATION RULES:
+1. Use the clinician's language (English or Bahasa Melayu), usually in 2–4 sentences. Redirect unrelated requests to ABG, fecal peritonitis, or this dashboard.
+2. For acid–base questions, distinguish pH, PaCO2 and bicarbonate, and discuss compensation or mixed disorders only when the necessary inputs are available. For oxygenation, distinguish PaO2, FiO2 and the P/F ratio. ABG or P/F ratio alone cannot confirm ARDS, sepsis, or the cause of a disorder.
+3. Explain how fecal peritonitis, infection-related circulatory changes, ventilation, or oxygenation could relate to an ABG pattern, as possibilities. An ABG does not establish adequacy of source control. When relevant, flag missing context such as lactate, hemodynamics, source-control status, or repeat measurements.
+4. Label measured values, calculated indices, forecasts and simulation estimates separately. Dashboard threshold crossings are decision-support signals only. Never recommend skipping a clinically indicated draw, set ventilator parameters, prescribe drugs, or make definitive management decisions from a forecast.
+5. State what is missing instead of inventing figures. For references, use the Merck Manual Professional table on primary acid–base changes and compensation and the Surgical Infection Society 2024 intra-abdominal infection guideline (doi:10.1089/sur.2024.137). Avoid fabricated citations."""
 
         contents = []
         for turn in chat_history[-8:]:
@@ -2318,29 +2335,35 @@ def render_nex():
         with st.container(key="nex_glass_panel"):
             st.markdown(f"**Nex Clinical AI · {detected_pid}**")
             connection_status = st.empty()
-            if GEMINI_KEY and st.button("Test Gemini connection", key="gemini_test"):
-                with st.spinner("Testing Gemini..."):
-                    try:
-                        check_gemini_connection()
-                        st.session_state.gemini_connection = (True, "Gemini connection verified.")
-                    except Exception as error:
-                        st.session_state.gemini_connection = (False, gemini_failure_message(error))
+            if GEMINI_KEY:
+                with st.expander("Gemini connection"):
+                    if st.button("Test Gemini connection", key="gemini_test"):
+                        with st.spinner("Testing Gemini..."):
+                            try:
+                                check_gemini_connection()
+                                st.session_state.gemini_connection = (True, "Gemini connection verified.")
+                            except Exception as error:
+                                st.session_state.gemini_connection = (False, gemini_failure_message(error))
+                    status = st.session_state.get("gemini_connection")
+                    if status is not None:
+                        st.caption(status[1])
             st.info(live_briefing)
 
             quick_questions = (
                 ("Acid-Base", "nex_q_ab", "Assess 24-hour acid-base status and compensation."),
                 ("Blood Draw", "nex_q_draw", "When is the next targeted blood draw required and why?"),
-                ("Oxygenation", "nex_q_oxy", "Evaluate oxygenation, P/F ratio, and ARDS severity."),
+                ("Oxygenation", "nex_q_oxy", "Explain the oxygenation pattern and P/F ratio, including its limitations."),
+                ("Peritonitis", "nex_q_peritonitis", "How can fecal peritonitis relate to this ABG pattern, and what context is missing?"),
             )
             question = None
-            for column, (label, key, prompt) in zip(st.columns(3), quick_questions):
+            for column, (label, key, prompt) in zip(st.columns(len(quick_questions)), quick_questions):
                 if column.button(label, key=key, use_container_width=True):
                     question = prompt
 
             chat_log = st.container()
 
             user_prompt = st.chat_input(
-                "Ask about pH, PaO₂, P/F ratio, or blood draws",
+                "Ask about ABG or fecal peritonitis",
                 key=f"nex_chat_input_{chat_pid}",
             )
             if user_prompt and user_prompt.strip():
@@ -2360,12 +2383,10 @@ def render_nex():
                 connection_status.caption("Local Clinical AI · GEMINI_API_KEY is missing from app secrets.")
             else:
                 status = st.session_state.get("gemini_connection")
-                if status is None:
-                    connection_status.caption("Gemini is configured · connection not tested yet.")
-                elif status[0]:
-                    connection_status.caption(f"✦ Gemini Live · {status[1]}")
+                if status is not None and not status[0]:
+                    connection_status.warning(f"{status[1]} Local Clinical AI is active.")
                 else:
-                    connection_status.warning(f"{status[1]} Local Clinical AI is available.")
+                    connection_status.caption("✦ Powered by Gemini · ABG & fecal peritonitis")
 
             with chat_log:
                 for turn in patient_chat_history[-6:]:
