@@ -451,6 +451,14 @@ st.markdown(
         min-width: 44px;
         min-height: 44px;
     }}
+    .nex-technology-lockup {{ margin: 0; }}
+    .nex-technology-credit {{
+        margin: 2px 0 0;
+        text-align: center;
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 500;
+    }}
     .nex-technology-brand {{
         display: block;
         width: min(calc(100% - 104px), 420px);
@@ -744,8 +752,11 @@ def extract_trailing_number(text):
 
 with st.container(key="app_brand_toolbar"):
     st.markdown(
-        '''<img class="nex-technology-brand" src="./app/static/nex-technology.png"
-        alt="NEX Technology — Engineering the future." width="900" height="300">''',
+        '''<figure class="nex-technology-lockup">
+            <img class="nex-technology-brand" src="./app/static/nex-technology.png"
+                alt="NEX Technology — Engineering the future." width="900" height="300">
+            <figcaption class="nex-technology-credit">By Lutfi Zulkarnain</figcaption>
+        </figure>''',
         unsafe_allow_html=True,
     )
     theme_icon = "🌙" if IS_DARK else "💡"
