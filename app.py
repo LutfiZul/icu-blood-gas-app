@@ -106,6 +106,7 @@ st.markdown(
     @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
 
     :root {{
+        --nex-edge: max(1rem, env(safe-area-inset-right, 0px));
         --bg: {BG_VAR};
         --glass: {GLASS_BASE};
         --glass-edge: {GLASS_EDGE};
@@ -180,9 +181,8 @@ st.markdown(
     }}
     .st-key-nex_toggle_btn {{
         position: fixed;
-        inset-inline-start: 50%;
-        transform: translateX(-50%);
-        bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+        right: var(--nex-edge);
+        bottom: env(safe-area-inset-bottom, 0px);
         z-index: 51;
         width: max-content !important;
     }}
@@ -243,11 +243,12 @@ st.markdown(
         .st-key-nex_toggle_btn button:active {{ transform: scale(0.97); }}
     }}
     [data-testid="stPopoverBody"]:has(.st-key-nex_glass_panel) {{
-        left: 50% !important;
+        left: auto !important;
+        right: var(--nex-edge) !important;
         top: auto !important;
-        bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)) !important;
-        transform: translateX(-50%) !important;
-        width: min(30rem, calc(100vw - 2rem)) !important;
+        bottom: calc(3.75rem + env(safe-area-inset-bottom, 0px)) !important;
+        transform: none !important;
+        width: min(30rem, calc(100vw - var(--nex-edge) - 1rem)) !important;
         max-width: none !important;
         max-height: min(35rem, calc(100dvh - 8rem)) !important;
         padding: 0 !important;
@@ -263,7 +264,7 @@ st.markdown(
     }}
     @media (prefers-reduced-motion: no-preference) {{
         .st-key-nex_glass_panel {{
-            transform-origin: bottom center;
+            transform-origin: bottom right;
             animation: nex-panel-enter 200ms ease-out both;
         }}
     }}
@@ -273,6 +274,10 @@ st.markdown(
         border-radius: 999px;
         color: var(--ink);
         box-shadow: inset 0 1px 0 var(--glass-sheen), var(--shadow-sm);
+    }}
+    .st-key-nex_toggle_btn button {{
+        border-radius: 20px 20px 3px 3px;
+        box-shadow: inset 0 1px 0 var(--glass-sheen), 0 -5px 22px rgba(17, 42, 76, .15);
     }}
     .st-key-nex_toggle_btn button:hover, .st-key-theme_toggle_btn button:hover {{
         border-color: var(--accent);
