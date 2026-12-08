@@ -755,7 +755,7 @@ with st.container(key="app_brand_toolbar"):
         '''<figure class="nex-technology-lockup">
             <img class="nex-technology-brand" src="./app/static/nex-technology.png"
                 alt="NEX Technology — Engineering the future." width="900" height="300">
-            <figcaption class="nex-technology-credit">By Lutfi Zulkarnain</figcaption>
+            <figcaption class="nex-technology-credit">By<br>Lutfi Zulkarnain</figcaption>
         </figure>''',
         unsafe_allow_html=True,
     )
