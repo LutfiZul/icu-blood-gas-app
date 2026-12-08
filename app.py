@@ -135,12 +135,24 @@ st.markdown(
         background-color: transparent !important;
         color: var(--ink);
     }}
-    .stApp {{
-        background-image:
-            radial-gradient(ellipse at 12% 6%, {GLOW_LEFT}, transparent 54%),
-            radial-gradient(ellipse at 94% 10%, {GLOW_RIGHT}, transparent 56%);
-        background-size: 100% 58rem;
-        background-repeat: no-repeat;
+    .stApp {{ isolation: isolate; }}
+    .stApp::before {{
+        content: "";
+        position: fixed;
+        z-index: -1;
+        inset: -14%;
+        pointer-events: none;
+        background:
+            radial-gradient(ellipse at 19% 23%, {GLOW_LEFT} 0%, transparent 50%),
+            radial-gradient(ellipse at 83% 32%, {GLOW_RIGHT} 0%, transparent 52%),
+            radial-gradient(ellipse at 58% 86%, {GLOW_LEFT} 0%, transparent 49%);
+    }}
+    @keyframes wallpaper-drift {{
+        from {{ transform: translate3d(-4%, -2%, 0) scale(1); }}
+        to {{ transform: translate3d(5%, 4%, 0) scale(1.13); }}
+    }}
+    @media (prefers-reduced-motion: no-preference) {{
+        .stApp::before {{ animation: wallpaper-drift 24s ease-in-out infinite alternate; }}
     }}
     header[data-testid="stHeader"] {{
         background-color: transparent !important;
@@ -175,9 +187,34 @@ st.markdown(
         width: max-content !important;
     }}
     .st-key-nex_toggle_btn button {{
-        min-height: 44px;
-        padding-inline: 1.125rem;
+        position: relative;
+        inline-size: 56px;
+        block-size: 52px;
+        padding: 0 !important;
+        justify-content: center;
+        gap: 0;
         white-space: nowrap;
+    }}
+    .st-key-nex_toggle_btn button[aria-expanded="true"] {{
+        inline-size: 128px;
+        gap: 8px;
+    }}
+    .st-key-nex_toggle_btn button::before {{
+        content: "";
+        flex: 0 0 36px;
+        block-size: 28px;
+        border-radius: 8px;
+        background: #000 url("./app/static/nex_logo.png") center / contain no-repeat;
+    }}
+    .st-key-nex_toggle_btn button > div > [aria-hidden="true"] {{ display: none; }}
+    .st-key-nex_toggle_btn button [data-testid="stMarkdownContainer"] {{
+        inline-size: 0;
+        overflow: hidden;
+        opacity: 0;
+    }}
+    .st-key-nex_toggle_btn button[aria-expanded="true"] [data-testid="stMarkdownContainer"] {{
+        inline-size: 3.2rem;
+        opacity: 1;
     }}
     @keyframes nex-glow {{
         from {{ opacity: 0.65; transform: scale(1); }}
@@ -186,7 +223,8 @@ st.markdown(
     @media (prefers-reduced-motion: no-preference) {{
         .st-key-nex_toggle_btn button {{
             position: relative;
-            transition: transform 160ms ease, border-color 160ms ease, color 160ms ease;
+            transition: inline-size 290ms cubic-bezier(.2,.85,.32,1.12), transform 160ms ease,
+                border-color 160ms ease, color 160ms ease;
         }}
         .st-key-nex_toggle_btn button::after {{
             content: "";
@@ -199,19 +237,36 @@ st.markdown(
             opacity: 0;
             animation: nex-glow 2.2s ease-out 2;
         }}
+        .st-key-nex_toggle_btn button[aria-expanded="true"]::after {{ animation: none; }}
+        .st-key-nex_toggle_btn button [data-testid="stMarkdownContainer"] {{
+            transition: inline-size 240ms ease, opacity 160ms ease;
+        }}
         .st-key-nex_toggle_btn button:active {{ transform: scale(0.97); }}
     }}
-    .st-key-nex_glass_panel {{
-        position: fixed;
-        inset-inline-start: 50%;
-        transform: translateX(-50%);
-        bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
-        z-index: 50;
+    [data-testid="stPopoverBody"]:has(.st-key-nex_glass_panel) {{
+        left: 50% !important;
+        top: auto !important;
+        bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)) !important;
+        transform: translateX(-50%) !important;
         width: min(30rem, calc(100vw - 2rem)) !important;
-        max-height: min(35rem, calc(100vh - 9rem));
-        max-height: min(35rem, calc(100dvh - 9rem));
+        max-width: none !important;
+        max-height: min(35rem, calc(100dvh - 8rem)) !important;
+        padding: 0 !important;
+        background: transparent !important;
         overflow-y: auto;
         overscroll-behavior-y: contain;
+        border-radius: 20px;
+    }}
+    .st-key-nex_glass_panel {{ padding: 14px; }}
+    @keyframes nex-panel-enter {{
+        from {{ opacity: 0; transform: translateY(8px) scale(.98); }}
+        to {{ opacity: 1; transform: translateY(0) scale(1); }}
+    }}
+    @media (prefers-reduced-motion: no-preference) {{
+        .st-key-nex_glass_panel {{
+            transform-origin: bottom center;
+            animation: nex-panel-enter 200ms ease-out both;
+        }}
     }}
     .st-key-nex_toggle_btn button, .st-key-theme_toggle_btn button {{
         background: var(--glass);
@@ -937,8 +992,6 @@ if "conversion_notes" not in st.session_state:
     st.session_state.conversion_notes = []
 if "nex_chats_by_pid" not in st.session_state:
     st.session_state.nex_chats_by_pid = {}
-if "nex_open" not in st.session_state:
-    st.session_state.nex_open = False
 
 # ------------------------------------------------------------------
 # 6. SIDEBAR - SEARCH PATIENT REGISTRY
@@ -1017,17 +1070,24 @@ if CLOUD_ENABLED:
         st.sidebar.button("Retry registry", on_click=invalidate_registry_reads)
     elif not results.empty:
         st.sidebar.caption(f"{len(results)} patient(s) found in cloud")
-        options = []
+        labels = {}
         for _, row in results.iterrows():
-            pid = row["patient_id"]
+            pid = str(row["patient_id"])
             n = int(row["num_records"])
             age = f"{int(row['age'])}" if pd.notna(row.get("age")) else "?"
-            g = row.get("gender") or "?"
+            gender = row.get("gender")
+            g = gender if pd.notna(gender) and gender else "?"
             last = str(row["last_seen"])[:10]
-            options.append(f"{pid} | {age}{g} | {n} rec | {last}")
-        picked = st.sidebar.radio("Select cloud patient", options, key="patient_picker")
-        if picked:
-            selected_pid = picked.split(" | ")[0].strip()
+            labels[pid] = f"{pid} | {age}{g} | {n} rec | {last}"
+        selected_pid = st.sidebar.selectbox(
+            "Cloud patient",
+            list(labels),
+            format_func=labels.__getitem__,
+            placeholder="Type or select a patient",
+            index=None,
+            key="patient_picker",
+        )
+        if selected_pid:
             c1, c2 = st.sidebar.columns(2)
             with c1:
                 if st.button("Load", use_container_width=True, type="primary"):
@@ -2066,18 +2126,11 @@ CLINICAL COMMUNICATION RULES:
         return f"{live_briefing} {acid_base_msg}"
 
 
-def toggle_nex():
-    st.session_state.nex_open = not st.session_state.nex_open
-
-
 @st.fragment
 def render_nex():
-    btn_label = "✕ Close Nex" if st.session_state.nex_open else "✦ Nex Assistant"
-    st.button(btn_label, key="nex_toggle_btn", on_click=toggle_nex)
-
-    if st.session_state.nex_open:
+    with st.popover("Nex AI", key="nex_toggle_btn", help="Nex Clinical AI", width="content"):
         patient_chat_history = st.session_state.nex_chats_by_pid.get(chat_pid, [])
-        with st.container(key="nex_glass_panel", border=True):
+        with st.container(key="nex_glass_panel"):
             badge_str = "✦ Gemini Live" if GEMINI_READY else "Local Clinical AI"
             st.markdown(f"**Nex Clinical AI · {detected_pid}** (`{badge_str}`)")
             st.info(live_briefing)
