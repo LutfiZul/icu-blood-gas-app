@@ -751,6 +751,10 @@ with st.container(key="app_brand_toolbar"):
     theme_icon = "🌙" if IS_DARK else "💡"
     st.button(theme_icon, key="theme_toggle_btn", help="Switch light/dark mode", on_click=toggle_theme)
 
+if not st.session_state.get("welcome_intro_shown"):
+    st.html(Path(__file__).with_name("nex_welcome.html"), unsafe_allow_javascript=True)
+    st.session_state.welcome_intro_shown = True
+
 st.markdown(
     """
     <div class="app-title">
