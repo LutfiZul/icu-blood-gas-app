@@ -107,6 +107,7 @@ st.markdown(
 
     :root {{
         --nex-edge: max(1rem, env(safe-area-inset-right, 0px));
+        --nex-dock-bottom: max(3rem, env(safe-area-inset-bottom, 0px));
         --bg: {BG_VAR};
         --glass: {GLASS_BASE};
         --glass-edge: {GLASS_EDGE};
@@ -160,7 +161,7 @@ st.markdown(
     }}
     [data-testid="stMainBlockContainer"] {{
         max-width: 1320px;
-        padding: 4rem 2.5rem calc(5.5rem + env(safe-area-inset-bottom, 0px));
+        padding: 4rem 2.5rem calc(5.5rem + var(--nex-dock-bottom));
     }}
     #MainMenu, footer {{ visibility: hidden; }}
 
@@ -182,7 +183,7 @@ st.markdown(
     .st-key-nex_toggle_btn {{
         position: fixed;
         right: var(--nex-edge);
-        bottom: env(safe-area-inset-bottom, 0px);
+        bottom: var(--nex-dock-bottom);
         z-index: 51;
         width: max-content !important;
     }}
@@ -246,11 +247,11 @@ st.markdown(
         left: auto !important;
         right: var(--nex-edge) !important;
         top: auto !important;
-        bottom: calc(3.75rem + env(safe-area-inset-bottom, 0px)) !important;
+        bottom: calc(3.75rem + var(--nex-dock-bottom)) !important;
         transform: none !important;
         width: min(30rem, calc(100vw - var(--nex-edge) - 1rem)) !important;
         max-width: none !important;
-        max-height: min(35rem, calc(100dvh - 8rem)) !important;
+        max-height: min(35rem, calc(100dvh - 10.5rem)) !important;
         padding: 0 !important;
         background: transparent !important;
         overflow-y: auto;
@@ -534,7 +535,7 @@ st.markdown(
 
     @media (max-width: 767px) {{
         [data-testid="stMainBlockContainer"] {{
-            padding: 4rem 1rem calc(5.5rem + env(safe-area-inset-bottom, 0px)) !important;
+            padding: 4rem 1rem calc(5.5rem + var(--nex-dock-bottom)) !important;
         }}
         .readouts.c3 {{ grid-template-columns: 1fr !important; }}
         .readouts.c5 {{ grid-template-columns: repeat(2, 1fr) !important; }}
@@ -554,7 +555,7 @@ st.markdown(
     }}
 
     @media (767px < width < 1200px) {{
-        [data-testid="stMainBlockContainer"] {{ padding: 4rem 1.8rem calc(5.5rem + env(safe-area-inset-bottom, 0px)) !important; }}
+        [data-testid="stMainBlockContainer"] {{ padding: 4rem 1.8rem calc(5.5rem + var(--nex-dock-bottom)) !important; }}
         .readouts.c3 {{ grid-template-columns: repeat(3, 1fr); }}
         .readouts.c5 {{ grid-template-columns: repeat(3, 1fr); }}
         .readouts.c5 .cell {{ border-bottom: 1px solid var(--rule); }}
