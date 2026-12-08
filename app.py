@@ -147,7 +147,7 @@ st.markdown(
     }}
     [data-testid="stMainBlockContainer"] {{
         max-width: 1320px;
-        padding: 4rem 2.5rem 2.5rem;
+        padding: 4rem 2.5rem calc(5.5rem + env(safe-area-inset-bottom, 0px));
     }}
     #MainMenu, footer {{ visibility: hidden; }}
 
@@ -165,6 +165,31 @@ st.markdown(
     .st-key-forecast_charts [data-testid="stPlotlyChart"] {{
         padding: 6px;
         min-width: 0;
+    }}
+    .st-key-nex_toggle_btn {{
+        position: fixed;
+        inset-inline-start: 50%;
+        transform: translateX(-50%);
+        bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+        z-index: 51;
+        width: max-content !important;
+    }}
+    .st-key-nex_toggle_btn button {{
+        min-height: 44px;
+        padding-inline: 1.125rem;
+        white-space: nowrap;
+    }}
+    .st-key-nex_glass_panel {{
+        position: fixed;
+        inset-inline-start: 50%;
+        transform: translateX(-50%);
+        bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+        z-index: 50;
+        width: min(30rem, calc(100vw - 2rem)) !important;
+        max-height: min(35rem, calc(100vh - 9rem));
+        max-height: min(35rem, calc(100dvh - 9rem));
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
     }}
     .st-key-nex_toggle_btn button, .st-key-theme_toggle_btn button {{
         background: var(--glass);
@@ -428,7 +453,7 @@ st.markdown(
 
     @media (max-width: 767px) {{
         [data-testid="stMainBlockContainer"] {{
-            padding: 4rem 1rem 2rem !important;
+            padding: 4rem 1rem calc(5.5rem + env(safe-area-inset-bottom, 0px)) !important;
         }}
         .readouts.c3 {{ grid-template-columns: 1fr !important; }}
         .readouts.c5 {{ grid-template-columns: repeat(2, 1fr) !important; }}
@@ -448,7 +473,7 @@ st.markdown(
     }}
 
     @media (767px < width < 1200px) {{
-        [data-testid="stMainBlockContainer"] {{ padding: 4rem 1.8rem 2rem !important; }}
+        [data-testid="stMainBlockContainer"] {{ padding: 4rem 1.8rem calc(5.5rem + env(safe-area-inset-bottom, 0px)) !important; }}
         .readouts.c3 {{ grid-template-columns: repeat(3, 1fr); }}
         .readouts.c5 {{ grid-template-columns: repeat(3, 1fr); }}
         .readouts.c5 .cell {{ border-bottom: 1px solid var(--rule); }}
