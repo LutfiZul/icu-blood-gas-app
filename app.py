@@ -451,9 +451,13 @@ st.markdown(
         min-width: 44px;
         min-height: 44px;
     }}
-    .nex-technology-lockup {{ margin: 0; }}
+    .nex-technology-lockup {{
+        width: min(calc(100% - 104px), 420px);
+        margin: 0 auto;
+    }}
     .nex-technology-credit {{
-        margin: 2px 0 0;
+        /* Offset the transparent margin baked into the supplied wordmark. */
+        margin: -6.5% 0 0;
         text-align: center;
         color: var(--muted);
         font-size: 13px;
@@ -461,7 +465,7 @@ st.markdown(
     }}
     .nex-technology-brand {{
         display: block;
-        width: min(calc(100% - 104px), 420px);
+        width: 100%;
         height: auto;
         margin: 0 auto;
         filter: drop-shadow(0 2px 3px rgba(20, 38, 70, .26));
