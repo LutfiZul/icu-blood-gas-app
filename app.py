@@ -106,7 +106,7 @@ st.markdown(
     @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
 
     :root {{
-        --nex-edge: max(1rem, env(safe-area-inset-right, 0px));
+        --nex-edge: env(safe-area-inset-right, 0px);
         --nex-dock-bottom: max(3rem, env(safe-area-inset-bottom, 0px));
         --bg: {BG_VAR};
         --glass: {GLASS_BASE};
@@ -243,7 +243,8 @@ st.markdown(
         }}
         .st-key-nex_toggle_btn button:active {{ transform: scale(0.97); }}
     }}
-    [data-testid="stPopoverBody"]:has(.st-key-nex_glass_panel) {{
+    [data-testid="stPopoverBody"]:has(.st-key-nex_glass_panel), .nex-panel-exit {{
+        position: fixed;
         left: auto !important;
         right: var(--nex-edge) !important;
         top: auto !important;
@@ -259,14 +260,18 @@ st.markdown(
         border-radius: 20px;
     }}
     .st-key-nex_glass_panel {{ padding: 14px; }}
+    .nex-panel-exit {{
+        pointer-events: none;
+        z-index: 49;
+    }}
     @keyframes nex-panel-enter {{
-        from {{ opacity: 0; transform: translateY(8px) scale(.98); }}
-        to {{ opacity: 1; transform: translateY(0) scale(1); }}
+        from {{ opacity: 0; translate: 0 14px; scale: .96; }}
+        to {{ opacity: 1; translate: 0 0; scale: 1; }}
     }}
     @media (prefers-reduced-motion: no-preference) {{
-        .st-key-nex_glass_panel {{
+        [data-testid="stPopoverBody"]:has(.st-key-nex_glass_panel) {{
             transform-origin: bottom right;
-            animation: nex-panel-enter 200ms ease-out both;
+            animation: nex-panel-enter 320ms cubic-bezier(.2,.75,.24,1) both;
         }}
     }}
     .st-key-nex_toggle_btn button, .st-key-theme_toggle_btn button {{
@@ -277,7 +282,7 @@ st.markdown(
         box-shadow: inset 0 1px 0 var(--glass-sheen), var(--shadow-sm);
     }}
     .st-key-nex_toggle_btn button {{
-        border-radius: 20px 20px 3px 3px;
+        border-radius: 20px 0 0 5px;
         box-shadow: inset 0 1px 0 var(--glass-sheen), 0 -5px 22px rgba(17, 42, 76, .15);
     }}
     .st-key-nex_toggle_btn button:hover, .st-key-theme_toggle_btn button:hover {{
@@ -2214,3 +2219,5 @@ def render_nex():
 
 with nex_slot:
     render_nex()
+
+st.html(Path(__file__).with_name("nex_motion.html"), unsafe_allow_javascript=True)

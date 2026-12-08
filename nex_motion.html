@@ -1,0 +1,56 @@
+<script>
+(() => {
+    // Streamlit removes its popover immediately. Animate a presentation-only copy
+    // after it closes, leaving Streamlit in charge of clicks, focus and dismissal.
+    if (document.documentElement.dataset.nexMotion === "ready" || !Element.prototype.animate) return;
+    document.documentElement.dataset.nexMotion = "ready";
+
+    const selector = '[data-testid="stPopoverBody"]:has(.st-key-nex_glass_panel)';
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    let livePanel = null;
+    let exitPanel = null;
+    let panelScroll = 0;
+
+    new MutationObserver(() => {
+        const nextPanel = document.querySelector(selector);
+        if (nextPanel === livePanel) return;
+        if (exitPanel) {
+            exitPanel.remove();
+            exitPanel = null;
+        }
+        if (livePanel && !nextPanel && !reducedMotion.matches) {
+            const copy = livePanel.cloneNode(true);
+            copy.removeAttribute("data-testid");
+            copy.removeAttribute("role");
+            copy.removeAttribute("aria-modal");
+            copy.removeAttribute("style");
+            for (const element of copy.querySelectorAll("[id]")) element.removeAttribute("id");
+            copy.classList.add("nex-panel-exit");
+            copy.inert = true;
+            copy.setAttribute("aria-hidden", "true");
+            document.body.append(copy);
+            copy.scrollTop = panelScroll;
+            exitPanel = copy;
+            const exit = copy.animate(
+                [
+                    { opacity: 1, translate: "0 0", scale: "1" },
+                    { opacity: 0, translate: "0 14px", scale: ".96" },
+                ],
+                { duration: 240, easing: "cubic-bezier(.3,0,.65,1)" }
+            );
+            copy.style.transformOrigin = "bottom right";
+            exit.finished.finally(() => {
+                copy.remove();
+                if (exitPanel === copy) exitPanel = null;
+            }).catch(() => {});
+        }
+        livePanel = nextPanel;
+        if (nextPanel) {
+            panelScroll = nextPanel.scrollTop;
+            nextPanel.addEventListener("scroll", () => {
+                panelScroll = nextPanel.scrollTop;
+            }, { passive: true });
+        }
+    }).observe(document.body, { childList: true, subtree: true });
+})();
+</script>
