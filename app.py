@@ -1,9 +1,11 @@
-from datetime import datetime
+from datetime import datetime, timezone
+from html import escape
+from io import BytesIO
 import json
 import os
 from pathlib import Path
 import re
-import time
+from time import monotonic
 import joblib
 import numpy as np
 import pandas as pd
@@ -34,7 +36,12 @@ KPA_TO_MMHG = 7.50062
 IS_DARK = st.session_state.dark_mode
 
 if IS_DARK:
-    BG_VAR = "#0B1120"
+    BG_VAR = "#091224"
+    GLASS_BASE = "rgba(19, 31, 54, 0.84)"
+    GLASS_EDGE = "rgba(174, 207, 255, 0.20)"
+    GLASS_SHEEN = "rgba(151, 200, 255, 0.11)"
+    GLOW_LEFT = "#16394A"
+    GLOW_RIGHT = "#25325D"
     SURFACE_VAR = "#131C31"
     CELL_HOVER_VAR = "#1A253C"
     THEAD_BG_VAR = "#192338"
@@ -60,7 +67,12 @@ if IS_DARK:
     CHIP_GLASS_BG = "rgba(255, 255, 255, 0.08)"
     BTN_GLASS_BG = "rgba(30, 41, 59, 0.50)"
 else:
-    BG_VAR = "#F4F6F8"
+    BG_VAR = "#EEF4FB"
+    GLASS_BASE = "rgba(255, 255, 255, 0.76)"
+    GLASS_EDGE = "rgba(255, 255, 255, 0.93)"
+    GLASS_SHEEN = "rgba(255, 255, 255, 0.87)"
+    GLOW_LEFT = "#D5F2F0"
+    GLOW_RIGHT = "#D8E3FF"
     SURFACE_VAR = "#FFFFFF"
     CELL_HOVER_VAR = "#FAFBFD"
     THEAD_BG_VAR = "#EEF1F5"
@@ -95,6 +107,9 @@ st.markdown(
 
     :root {{
         --bg: {BG_VAR};
+        --glass: {GLASS_BASE};
+        --glass-edge: {GLASS_EDGE};
+        --glass-sheen: {GLASS_SHEEN};
         --surface: {SURFACE_VAR};
         --ink: {INK};
         --muted: {MUTED};
@@ -110,13 +125,22 @@ st.markdown(
         --shadow-md: 0 4px 12px rgba(23, 35, 58, 0.06);
     }}
 
-    html, body, [class*="css"], .stApp,
-    [data-testid="stAppViewContainer"],
-    [data-testid="stMain"] {{
+    html, body, .stApp {{
         font-family: 'IBM Plex Sans', sans-serif;
         color: var(--ink);
         background-color: var(--bg) !important;
         -webkit-font-smoothing: antialiased;
+    }}
+    [data-testid="stAppViewContainer"], [data-testid="stMain"] {{
+        background-color: transparent !important;
+        color: var(--ink);
+    }}
+    .stApp {{
+        background-image:
+            radial-gradient(ellipse at 12% 6%, {GLOW_LEFT}, transparent 54%),
+            radial-gradient(ellipse at 94% 10%, {GLOW_RIGHT}, transparent 56%);
+        background-size: 100% 58rem;
+        background-repeat: no-repeat;
     }}
     header[data-testid="stHeader"] {{
         background-color: transparent !important;
@@ -127,14 +151,40 @@ st.markdown(
     }}
     #MainMenu, footer {{ visibility: hidden; }}
 
-    .st-key-nex_glass_panel {{
-        background: var(--surface);
-        border-radius: 18px;
-        box-shadow: var(--shadow-sm);
+    .app-title, .patient-bar, .readouts, .st-key-nex_glass_panel,
+    .st-key-forecast_charts [data-testid="stPlotlyChart"] {{
+        background: linear-gradient(150deg, var(--glass-sheen), transparent 56%), var(--glass);
+        border: 1px solid var(--glass-edge);
+        border-radius: 20px;
+        box-shadow: inset 0 1px 0 var(--glass-sheen), 0 12px 32px rgba(15, 32, 61, 0.10);
+    }}
+    .app-title, .st-key-nex_glass_panel {{
+        backdrop-filter: blur(14px) saturate(140%);
+        -webkit-backdrop-filter: blur(14px) saturate(140%);
+    }}
+    .st-key-forecast_charts [data-testid="stPlotlyChart"] {{
+        padding: 6px;
+        min-width: 0;
+    }}
+    .st-key-nex_toggle_btn button, .st-key-theme_toggle_btn button {{
+        background: var(--glass);
+        border: 1px solid var(--glass-edge);
+        border-radius: 999px;
+        color: var(--ink);
+        box-shadow: inset 0 1px 0 var(--glass-sheen), var(--shadow-sm);
+    }}
+    .st-key-nex_toggle_btn button:hover, .st-key-theme_toggle_btn button:hover {{
+        border-color: var(--accent);
+        color: var(--accent);
+    }}
+    .st-key-theme_toggle_btn button:focus-visible, .st-key-nex_toggle_btn button:focus-visible {{
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
     }}
     .st-key-nex_glass_panel [data-testid="stChatMessage"] {{
         color: var(--ink);
-        background: var(--bg);
+        background: var(--surface);
+        border-radius: 14px;
         overflow-wrap: anywhere;
     }}
     .st-key-nex_glass_panel textarea {{
@@ -163,12 +213,11 @@ st.markdown(
         align-items: flex-start;
         gap: 16px;
         flex-wrap: wrap;
-        margin: 0 0 22px 0;
-        padding-bottom: 16px;
-        border-bottom: 1px solid var(--rule);
+        margin: 0;
+        padding: clamp(16px, 3vw, 28px);
     }}
     .app-title h1 {{
-        font-size: clamp(20px, 2.2vw, 25px);
+        font-size: clamp(24px, 3vw, 36px);
         font-weight: 700;
         margin: 0;
         padding: 0;
@@ -230,11 +279,7 @@ st.markdown(
     .patient-bar {{
         display: flex;
         flex-wrap: wrap;
-        background: var(--surface);
-        border: 1px solid var(--rule);
-        border-radius: 8px;
         margin-bottom: 18px;
-        box-shadow: var(--shadow-sm);
         overflow: hidden;
     }}
     .patient-bar .item {{
@@ -248,7 +293,7 @@ st.markdown(
 
     .decision {{
         border-left: 4px solid;
-        border-radius: 6px;
+        border-radius: 14px;
         padding: 14px 18px;
         margin-bottom: 18px;
         box-shadow: var(--shadow-sm);
@@ -262,10 +307,6 @@ st.markdown(
 
     .readouts {{
         display: grid;
-        background: var(--surface);
-        border: 1px solid var(--rule);
-        border-radius: 8px;
-        box-shadow: var(--shadow-sm);
         overflow: hidden;
     }}
     .readouts.c3 {{ grid-template-columns: repeat(3, 1fr); }}
@@ -400,8 +441,8 @@ st.markdown(
         .readouts.c5 .cell:nth-child(odd):not(:last-child) {{ border-right: 1px solid var(--rule) !important; }}
         .cell:last-child {{ border-bottom: none; }}
         .patient-bar .item {{ flex: 1 1 45%; border-bottom: 1px solid var(--rule); padding: 9px 14px; }}
-        div[data-testid="stHorizontalBlock"] {{ flex-direction: column !important; gap: 1rem !important; }}
-        div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
+        .st-key-forecast_charts [data-testid="stHorizontalBlock"] {{ flex-direction: column !important; gap: 1rem !important; }}
+        .st-key-forecast_charts [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
             width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important;
         }}
     }}
@@ -411,8 +452,8 @@ st.markdown(
         .readouts.c3 {{ grid-template-columns: repeat(3, 1fr); }}
         .readouts.c5 {{ grid-template-columns: repeat(3, 1fr); }}
         .readouts.c5 .cell {{ border-bottom: 1px solid var(--rule); }}
-        div[data-testid="stHorizontalBlock"] {{ flex-direction: column !important; gap: 1.2rem !important; }}
-        div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
+        .st-key-forecast_charts [data-testid="stHorizontalBlock"] {{ flex-direction: column !important; gap: 1.2rem !important; }}
+        .st-key-forecast_charts [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
             width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important;
         }}
     }}
@@ -427,7 +468,7 @@ def side_h(text):
 
 
 def side_note(message, kind="info"):
-    st.sidebar.markdown(f'<div class="side-note {kind}">{message}</div>', unsafe_allow_html=True)
+    st.sidebar.markdown(f'<div class="side-note {kind}">{escape(str(message))}</div>', unsafe_allow_html=True)
 
 
 def show_upload_success(message="File uploaded."):
@@ -611,9 +652,10 @@ def search_patients(query="", limit=50):
         job_config = bigquery.QueryJobConfig(
             query_parameters=[bigquery.ScalarQueryParameter("q", "STRING", f"%{clean_q}%")]
         )
-        return bq_client.query(sql, job_config=job_config).to_dataframe()
+        job = bq_client.query(sql, job_config=job_config)
+        return job.result(timeout=12).to_dataframe(create_bqstorage_client=False)
     except Exception:
-        return pd.DataFrame()
+        return None
 
 
 def get_patient_latest(patient_id):
@@ -631,7 +673,8 @@ def get_patient_latest(patient_id):
         job_config = bigquery.QueryJobConfig(
             query_parameters=[bigquery.ScalarQueryParameter("pid", "STRING", pid_clean)]
         )
-        df = bq_client.query(sql, job_config=job_config).to_dataframe()
+        job = bq_client.query(sql, job_config=job_config)
+        df = job.result(timeout=12).to_dataframe(create_bqstorage_client=False)
         if len(df) == 0:
             return None
         row = df.iloc[0].astype(object)
@@ -658,9 +701,10 @@ def get_patient_history(patient_id):
                 bigquery.ScalarQueryParameter("pid", "STRING", patient_id.strip().lower())
             ]
         )
-        return bq_client.query(sql, job_config=job_config).to_dataframe()
+        job = bq_client.query(sql, job_config=job_config)
+        return job.result(timeout=12).to_dataframe(create_bqstorage_client=False)
     except Exception:
-        return pd.DataFrame()
+        return None
 
 
 def delete_patient_records(patient_id):
@@ -862,7 +906,23 @@ else:
             st.caption(bq_err_msg)
 
 
+def session_registry_read(key, lookup, query):
+    cached = st.session_state.get(key)
+    now = monotonic()
+    if cached is None or cached[0] != query or now >= cached[1]:
+        result = lookup(query)
+        cached = (query, monotonic() + (15 if result is None else 60), result)
+        st.session_state[key] = cached
+    return cached[2]
+
+
+def invalidate_registry_reads():
+    st.session_state.pop("registry_search_cache", None)
+    st.session_state.pop("registry_history_cache", None)
+
+
 def trigger_patient_search():
+    invalidate_registry_reads()
     sq = st.session_state.get("search_box", "").strip()
     st.session_state.search_query = sq
     st.session_state.selected_csv_pid = sq
@@ -881,6 +941,7 @@ def trigger_patient_search():
 
 
 def reset_patient_search():
+    invalidate_registry_reads()
     st.session_state.search_box = ""
     st.session_state.search_query = ""
     st.session_state.selected_csv_pid = None
@@ -903,9 +964,11 @@ with col_s2:
     st.button("Reset", use_container_width=True, on_click=reset_patient_search)
 
 if CLOUD_ENABLED:
-    with st.spinner("Querying cloud records..."):
-        results = search_patients(st.session_state.search_query, limit=50)
-    if len(results) > 0:
+    results = session_registry_read("registry_search_cache", search_patients, st.session_state.search_query)
+    if results is None:
+        st.sidebar.warning("The BigQuery registry could not be loaded.")
+        st.sidebar.button("Retry registry", on_click=invalidate_registry_reads)
+    elif not results.empty:
         st.sidebar.caption(f"{len(results)} patient(s) found in cloud")
         options = []
         for _, row in results.iterrows():
@@ -924,7 +987,7 @@ if CLOUD_ENABLED:
                     rec = get_patient_latest(selected_pid)
                     if rec:
                         st.session_state.active_patient = rec
-                        st.session_state.selected_csv_pid = selected_pid
+                        st.session_state.prefer_registry_record = True
                         st.rerun()
                     else:
                         side_note("Patient record not found.", "err")
@@ -932,10 +995,11 @@ if CLOUD_ENABLED:
                 if st.button("Delete", use_container_width=True):
                     ok, msg = delete_patient_records(selected_pid)
                     if ok:
+                        invalidate_registry_reads()
                         active_record = st.session_state.active_patient
                         if active_record and str(active_record.get("patient_id")) == selected_pid:
                             st.session_state.active_patient = None
-                        side_note(f"Deleted {selected_pid}.", "ok")
+                        st.session_state.registry_notice = f"Deleted {selected_pid}."
                         st.rerun()
                     else:
                         side_note(msg, "err")
@@ -945,22 +1009,40 @@ if CLOUD_ENABLED:
         else:
             st.sidebar.caption("No cloud patient records yet.")
 
+def clear_active_patient():
+    st.session_state.active_patient = None
+    st.session_state.prefer_registry_record = False
+
+
+registry_notice = st.session_state.pop("registry_notice", None)
+if registry_notice:
+    side_note(registry_notice, "ok")
+
 if st.session_state.active_patient is not None:
     pid_active = st.session_state.active_patient.get("patient_id", "?")
-    side_note(f"Active record: <strong>{pid_active}</strong>", "ok")
-    if st.sidebar.button("Clear selection", use_container_width=True):
-        st.session_state.active_patient = None
-        st.rerun()
+    side_note(f"Active record: {pid_active}", "ok")
+    st.sidebar.button("Clear selection", use_container_width=True, on_click=clear_active_patient)
 
 # ------------------------------------------------------------------
 # 7. SIDEBAR - UPLOAD NEW RECORD
 # ------------------------------------------------------------------
 side_h("Upload record")
+def select_uploaded_record():
+    st.session_state.prefer_registry_record = False
+    st.session_state.pop("parsed_upload", None)
+    st.session_state.pop("csv_pid_selector", None)
+
+
 uploaded_file = st.sidebar.file_uploader(
     "CSV or Excel file (2017 cohort)",
     type=["csv", "xlsx", "xls"],
     key="upload_widget",
+    on_change=select_uploaded_record,
 )
+if st.session_state.active_patient and st.session_state.get("prefer_registry_record"):
+    uploaded_file = None
+if uploaded_file is None:
+    st.session_state.pop("parsed_upload", None)
 
 defaults = {
     "ph_0": 7.37,
@@ -986,13 +1068,18 @@ record_source = None
 
 if uploaded_file is not None:
     try:
-        with st.spinner("Reading file..."):
-            uploaded_file.seek(0)
-            df_up = (
-                pd.read_csv(uploaded_file)
-                if uploaded_file.name.lower().endswith(".csv")
-                else pd.read_excel(uploaded_file)
-            )
+        parsed_upload = st.session_state.get("parsed_upload")
+        if parsed_upload is None or parsed_upload[0] != uploaded_file.file_id:
+            with st.spinner("Reading file..."):
+                data = BytesIO(uploaded_file.getvalue())
+                df_up = (
+                    pd.read_csv(data)
+                    if uploaded_file.name.lower().endswith(".csv")
+                    else pd.read_excel(data)
+                )
+            parsed_upload = (uploaded_file.file_id, df_up)
+            st.session_state.parsed_upload = parsed_upload
+        df_up = parsed_upload[1]
 
         if df_up.empty:
             raise ValueError("The file has no patient rows.")
@@ -1270,7 +1357,7 @@ def run_bilstm_forecast(ph_val, pao2_val, paco2_val, spo2_val, rr_val, fio2_val,
     return hours_seq, pao2_t, ph_t, paco2_t
 
 
-hours, pao2_trajectory, ph_trajectory, paco2_trajectory = run_bilstm_forecast(
+forecast_inputs = (
     ph_0,
     pao2_0,
     paco2_0,
@@ -1280,6 +1367,12 @@ hours, pao2_trajectory, ph_trajectory, paco2_trajectory = run_bilstm_forecast(
     patient_record.get("age"),
     patient_record.get("body_temp_c"),
 )
+forecast_key = (input_context, MODEL_LOADED, forecast_inputs)
+forecast_cache = st.session_state.get("forecast_cache")
+if forecast_cache is None or forecast_cache[0] != forecast_key:
+    forecast_cache = (forecast_key, run_bilstm_forecast(*forecast_inputs))
+    st.session_state.forecast_cache = forecast_cache
+hours, pao2_trajectory, ph_trajectory, paco2_trajectory = forecast_cache[1]
 
 sopavent_trajectory = run_sopavent_simulation(hours, pao2_0, fio2, paco2_0, rr)
 
@@ -1322,7 +1415,7 @@ if CLOUD_ENABLED and (uploaded_file is not None or st.session_state.active_patie
             show_upload_error("Patient ID is required.")
         else:
             bq_record = {
-                "upload_timestamp": datetime.utcnow().isoformat() + "Z",
+                "upload_timestamp": datetime.now(timezone.utc).isoformat(),
                 "patient_id": save_pid.strip(),
                 "age": float(patient_record.get("age")) if patient_record.get("age") else None,
                 "gender": patient_record.get("gender"),
@@ -1355,8 +1448,7 @@ if CLOUD_ENABLED and (uploaded_file is not None or st.session_state.active_patie
             ok, msg = push_to_bigquery(bq_record)
             if ok:
                 show_upload_success(f"Saved to BigQuery: {save_pid}")
-                time.sleep(1.5)
-                st.rerun()
+                invalidate_registry_reads()
             else:
                 show_upload_error(f"Save failed: {msg[:60]}")
 
@@ -1382,7 +1474,7 @@ if patient_record and (patient_record.get("patient_id") or patient_record.get("a
             pass
 
     def pb(label, value):
-        return f'<div class="item"><div class="k">{label}</div><div class="v">{value}</div></div>'
+        return f'<div class="item"><div class="k">{label}</div><div class="v">{escape(str(value))}</div></div>'
 
     st.markdown(
         '<div class="patient-bar">'
@@ -1468,8 +1560,8 @@ st.markdown(
 # ------------------------------------------------------------------
 st.markdown('<div class="section-header">Trajectory and explainability</div>', unsafe_allow_html=True)
 
-chart_state_key = f"{active_pid_key}_{ph_0}_{pao2_0}_{paco2_0}_{hr}_{spo2}_{rr}_{fio2}_{IS_DARK}"
-col_a, col_right = st.columns([1.5, 1], gap="large")
+with st.container(key="forecast_charts"):
+    col_a, col_right = st.columns([1.5, 1], gap="large")
 
 with col_a:
     st.markdown('<div class="panel-title">A. BiLSTM trajectory against SOPAVent</div>', unsafe_allow_html=True)
@@ -1540,7 +1632,8 @@ with col_a:
         hovermode="x unified",
         legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0, font=dict(size=11)),
     )
-    st.plotly_chart(fig_line, use_container_width=True, key=f"panel_a_{chart_state_key}")
+    fig_line.update_layout(uirevision=str(chat_pid))
+    st.plotly_chart(fig_line, use_container_width=True, key="panel_a")
 
     status_text_a = (
         "stable over 24 h"
@@ -1607,7 +1700,8 @@ with col_right:
         font=PLOT_FONT,
         showlegend=False,
     )
-    st.plotly_chart(fig_3d, use_container_width=True, key=f"panel_b_{chart_state_key}")
+    fig_3d.update_layout(uirevision=str(chat_pid))
+    st.plotly_chart(fig_3d, use_container_width=True, key="panel_b")
 
     st.markdown(
         f'<p class="note">Maps ventilator settings to oxygenation. At FiO₂ <strong>{fio2}%</strong> and RR '
@@ -1653,7 +1747,8 @@ with col_right:
         xaxis=dict(range=[0, 0.65], gridcolor=GRID, linecolor=RULE),
         yaxis=dict(gridcolor="rgba(0,0,0,0)", linecolor=RULE),
     )
-    st.plotly_chart(fig_bar, use_container_width=True, key=f"panel_c_{chart_state_key}")
+    fig_bar.update_layout(uirevision=str(chat_pid))
+    st.plotly_chart(fig_bar, use_container_width=True, key="panel_c")
 
     top_feature = shap_df.iloc[-1]["Clinical Feature"]
     top_val = shap_df.iloc[-1]["SHAP Value"]
@@ -1694,16 +1789,18 @@ st.table(pd.DataFrame(metrics_data).set_index("Algorithm"))
 # ------------------------------------------------------------------
 # 15. PATIENT HISTORY
 # ------------------------------------------------------------------
-if st.session_state.active_patient is not None and CLOUD_ENABLED:
+if uploaded_file is None and st.session_state.active_patient is not None and CLOUD_ENABLED:
     pid_history = st.session_state.active_patient.get("patient_id")
     if pid_history:
         st.markdown(
-            f'<div class="section-header">Patient history: {pid_history}</div>',
+            f'<div class="section-header">Patient history: {escape(str(pid_history))}</div>',
             unsafe_allow_html=True,
         )
-        with st.spinner("Loading history from BigQuery..."):
-            hist = get_patient_history(pid_history)
-        if len(hist) > 0:
+        hist = session_registry_read("registry_history_cache", get_patient_history, pid_history)
+        if hist is None:
+            st.warning("BigQuery patient history could not be loaded.")
+            st.button("Retry patient history", on_click=invalidate_registry_reads)
+        elif not hist.empty:
             st.dataframe(hist, use_container_width=True)
         else:
             st.info("No earlier records for this patient.")
@@ -1926,7 +2023,8 @@ def toggle_nex():
     st.session_state.nex_open = not st.session_state.nex_open
 
 
-with nex_slot:
+@st.fragment
+def render_nex():
     btn_label = "✕ Close Nex" if st.session_state.nex_open else "✦ Nex Assistant"
     st.button(btn_label, key="nex_toggle_btn", on_click=toggle_nex)
 
@@ -1947,9 +2045,7 @@ with nex_slot:
                 if column.button(label, key=key, use_container_width=True):
                     question = prompt
 
-            for turn in patient_chat_history[-6:]:
-                with st.chat_message(turn["role"]):
-                    st.write(turn["text"])
+            chat_log = st.container()
 
             user_prompt = st.chat_input(
                 "Ask about pH, PaO₂, P/F ratio, or blood draws",
@@ -1965,5 +2061,14 @@ with nex_slot:
                     {"role": "user", "text": question},
                     {"role": "assistant", "text": reply},
                 ]
-                st.session_state.nex_chats_by_pid[chat_pid] = (patient_chat_history + new_turns)[-16:]
-                st.rerun()
+                patient_chat_history = (patient_chat_history + new_turns)[-16:]
+                st.session_state.nex_chats_by_pid[chat_pid] = patient_chat_history
+
+            with chat_log:
+                for turn in patient_chat_history[-6:]:
+                    with st.chat_message(turn["role"]):
+                        st.write(turn["text"])
+
+
+with nex_slot:
+    render_nex()
