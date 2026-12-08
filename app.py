@@ -100,6 +100,97 @@ else:
 
 PLOT_FONT = dict(family="IBM Plex Sans, sans-serif", color=INK, size=12)
 
+DARK_WIDGET_STYLES = """
+    :root {
+        color-scheme: dark;
+        --field: #182641;
+        --field-hover: #223557;
+        --field-border: #405574;
+    }
+
+    [data-testid="stSidebar"] :is([data-baseweb="input"], [data-baseweb="select"]) > div,
+    [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"],
+    .st-key-nex_glass_panel [data-testid="stChatInput"] [data-baseweb="textarea"] {
+        color: var(--ink) !important;
+        background: var(--field) !important;
+        border-color: var(--field-border) !important;
+    }
+    [data-testid="stSidebar"] :is(input, [role="combobox"]) {
+        color: var(--ink) !important;
+        caret-color: var(--ink);
+        background: transparent !important;
+        border-color: transparent !important;
+    }
+    [data-testid="stSidebar"] input::placeholder,
+    .st-key-nex_glass_panel textarea::placeholder {
+        color: var(--muted) !important;
+        opacity: 1;
+    }
+    [data-testid="stSidebar"] [data-baseweb="input"]:focus-within > div,
+    [data-testid="stSidebar"] [data-baseweb="select"]:focus-within > div {
+        border-color: var(--accent) !important;
+    }
+    [data-testid="stSidebar"] button:is([kind="secondary"], [data-testid="stBaseButton-secondary"]) {
+        color: var(--ink) !important;
+        background: var(--field) !important;
+        border-color: var(--field-border) !important;
+    }
+    [data-testid="stSidebar"] button[kind="primary"] {
+        color: #081a1c !important;
+        background: var(--accent) !important;
+        border-color: var(--accent) !important;
+    }
+    [data-testid="stSidebar"] button[kind="primary"] :is(p, span) {
+        color: inherit !important;
+    }
+    [data-testid="stSidebar"] button:is([data-testid="stNumberInputStepDown"], [data-testid="stNumberInputStepUp"]),
+    [data-testid="stSidebar"] [data-baseweb="select"] svg,
+    [data-testid="stSidebar"] [data-testid="stExpander"] summary,
+    [data-testid="stSidebar"] [data-testid="stBaseButton-headerNoPadding"],
+    [data-testid="stSidebarCollapsedControl"] button,
+    [data-testid="stHeader"] button {
+        color: var(--ink) !important;
+    }
+    [data-testid="stSidebar"] button:is([kind="secondary"], [data-testid="stBaseButton-secondary"]):hover,
+    [data-testid="stSidebar"] button:is([data-testid="stNumberInputStepDown"], [data-testid="stNumberInputStepUp"]):hover {
+        background: var(--field-hover) !important;
+    }
+    :is([data-testid="stSelectboxVirtualDropdown"], [data-baseweb="menu"]):has([role="option"]) {
+        color: var(--ink);
+        background: var(--field) !important;
+        border: 1px solid var(--field-border);
+    }
+    :is([data-testid="stSelectboxVirtualDropdown"], [data-baseweb="menu"]) [role="option"] {
+        color: var(--ink) !important;
+        background: var(--field) !important;
+    }
+    :is([data-testid="stSelectboxVirtualDropdown"], [data-baseweb="menu"]) [role="option"]:is(:hover, :focus, [aria-selected="true"]) {
+        background: var(--field-hover) !important;
+    }
+    [data-testid="stAlertContainer"] {
+        background: #142b4d !important;
+        color: #c1dcff !important;
+    }
+    [data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {
+        background: #372a16 !important;
+        color: #fbd590 !important;
+    }
+    [data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {
+        background: #3c202d !important;
+        color: #ffbdc5 !important;
+    }
+    [data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) {
+        background: #14362e !important;
+        color: #a6ead2 !important;
+    }
+    [data-testid="stAlertContainer"] :is(p, span, [data-testid^="stAlertContent"]) {
+        color: inherit !important;
+    }
+    .modebar-btn path { fill: var(--muted) !important; }
+    .modebar-btn:is(:hover, .active) path { fill: var(--ink) !important; }
+""" if IS_DARK else ""
+
+
 st.markdown(
     f"""
     <style>
@@ -569,6 +660,7 @@ st.markdown(
             width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important;
         }}
     }}
+    {DARK_WIDGET_STYLES}
     </style>
 """,
     unsafe_allow_html=True,
@@ -1749,7 +1841,10 @@ with col_a:
         hovermode="x unified",
         legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0, font=dict(size=11)),
     )
-    fig_line.update_layout(uirevision=str(chat_pid))
+    fig_line.update_layout(
+        uirevision=str(chat_pid),
+        hoverlabel=dict(bgcolor=SURFACE_VAR, bordercolor=RULE, font=dict(color=INK)),
+    )
     st.plotly_chart(fig_line, use_container_width=True, key="panel_a")
 
     status_text_a = (
@@ -1817,7 +1912,10 @@ with col_right:
         font=PLOT_FONT,
         showlegend=False,
     )
-    fig_3d.update_layout(uirevision=str(chat_pid))
+    fig_3d.update_layout(
+        uirevision=str(chat_pid),
+        hoverlabel=dict(bgcolor=SURFACE_VAR, bordercolor=RULE, font=dict(color=INK)),
+    )
     st.plotly_chart(fig_3d, use_container_width=True, key="panel_b")
 
     st.markdown(
@@ -1864,7 +1962,10 @@ with col_right:
         xaxis=dict(range=[0, 0.65], gridcolor=GRID, linecolor=RULE),
         yaxis=dict(gridcolor="rgba(0,0,0,0)", linecolor=RULE),
     )
-    fig_bar.update_layout(uirevision=str(chat_pid))
+    fig_bar.update_layout(
+        uirevision=str(chat_pid),
+        hoverlabel=dict(bgcolor=SURFACE_VAR, bordercolor=RULE, font=dict(color=INK)),
+    )
     st.plotly_chart(fig_bar, use_container_width=True, key="panel_c")
 
     top_feature = shap_df.iloc[-1]["Clinical Feature"]
