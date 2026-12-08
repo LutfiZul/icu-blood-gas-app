@@ -1,5 +1,7 @@
 <style>
-    html[data-nex-welcome="playing"] .nex-technology-brand { visibility: hidden; }
+    html[data-nex-welcome="playing"] .nex-technology-brand {
+        animation: nex-welcome-dock 2.5s linear both;
+    }
     .nex-welcome-screen {
         position: fixed;
         inset: 0;
@@ -20,7 +22,7 @@
         height: auto;
         left: var(--nex-logo-x);
         top: var(--nex-logo-y);
-        transform-origin: top left;
+        transform-origin: center;
         animation: nex-welcome-logo 2.5s both;
     }
     .nex-welcome-text {
@@ -34,31 +36,35 @@
         animation: nex-welcome-text 2.5s both;
     }
     @keyframes nex-welcome-backdrop {
-        0%, 64% { opacity: 1; }
-        100% { opacity: 0; }
+        0%, 56% { opacity: 1; }
+        94%, 100% { opacity: 0; }
     }
     @keyframes nex-welcome-logo {
         0% {
             opacity: 0;
-            transform: translate(var(--nex-small-x), var(--nex-small-y)) scale(var(--nex-small-scale));
+            transform: translate(var(--nex-intro-x), var(--nex-intro-y)) scale(var(--nex-small-scale));
             animation-timing-function: cubic-bezier(.16,.84,.26,1);
         }
-        31%, 65% {
+        31%, 55% {
             opacity: 1;
             transform: translate(var(--nex-intro-x), var(--nex-intro-y)) scale(var(--nex-intro-scale));
             filter: drop-shadow(0 0 16px #46a9f688);
-            animation-timing-function: cubic-bezier(.26,.73,.32,1);
+            animation-timing-function: cubic-bezier(.36,.06,.17,1);
         }
-        100% { opacity: 1; transform: none; filter: none; }
+        92%, 100% { opacity: 1; transform: none; filter: none; }
+    }
+    @keyframes nex-welcome-dock {
+        0%, 92% { opacity: 0; }
+        100% { opacity: 1; }
     }
     @keyframes nex-welcome-text {
         0%, 32% { opacity: 0; transform: translateY(7px); }
-        43%, 62% { opacity: 1; transform: translateY(0); }
-        79%, 100% { opacity: 0; transform: translateY(-4px); }
+        43%, 55% { opacity: 1; transform: translateY(0); }
+        73%, 100% { opacity: 0; transform: translateY(-4px); }
     }
     @media (prefers-reduced-motion: reduce) {
         .nex-welcome-screen { display: none; }
-        html[data-nex-welcome="playing"] .nex-technology-brand { visibility: visible; }
+        html[data-nex-welcome="playing"] .nex-technology-brand { animation: none; }
     }
 </style>
 <script>
@@ -91,28 +97,34 @@
         if (!dock) throw new Error("Welcome wordmark unavailable");
         await dock.decode();
         if (!dock.isConnected) return;
-        const target = dock.getBoundingClientRect();
-        if (!target.width || target.bottom < 0) return;
-        const centerX = document.documentElement.clientWidth / 2;
-        const centerY = window.innerHeight * .43;
-        const introWidth = Math.min(centerX * 1.58, 485);
-        const bigScale = introWidth / target.width;
-        const smallScale = bigScale * .43;
         const screen = document.createElement("div");
         screen.className = "nex-welcome-screen";
         screen.setAttribute("aria-hidden", "true");
 
         const px = (name, value) => screen.style.setProperty(name, `${value}px`);
-        px("--nex-logo-width", target.width);
-        px("--nex-logo-x", target.left);
-        px("--nex-logo-y", target.top);
-        px("--nex-small-x", centerX - target.left - target.width * smallScale / 2);
-        px("--nex-small-y", centerY - target.top - target.height * smallScale / 2);
-        px("--nex-intro-x", centerX - target.left - target.width * bigScale / 2);
-        px("--nex-intro-y", centerY - target.top - target.height * bigScale / 2);
-        px("--nex-welcome-y", centerY + target.height * bigScale / 2 + 9);
-        screen.style.setProperty("--nex-intro-scale", bigScale);
-        screen.style.setProperty("--nex-small-scale", smallScale);
+        let lastGeometry = "";
+        let frame;
+
+        function trackWordmark() {
+            if (!dock.isConnected) return;
+            const target = dock.getBoundingClientRect();
+            const centerX = document.documentElement.clientWidth / 2;
+            const centerY = window.innerHeight * .43;
+            const geometry = [target.left, target.top, target.width, target.height, centerX, centerY].join(",");
+            if (target.width && geometry !== lastGeometry) {
+                lastGeometry = geometry;
+                const bigScale = Math.min(centerX * 1.58, 485) / target.width;
+                px("--nex-logo-width", target.width);
+                px("--nex-logo-x", target.left);
+                px("--nex-logo-y", target.top);
+                px("--nex-intro-x", centerX - target.left - target.width / 2);
+                px("--nex-intro-y", centerY - target.top - target.height / 2);
+                px("--nex-welcome-y", centerY + target.height * bigScale / 2 + 9);
+                screen.style.setProperty("--nex-intro-scale", bigScale);
+                screen.style.setProperty("--nex-small-scale", bigScale * .43);
+            }
+            frame = window.requestAnimationFrame(trackWordmark);
+        }
 
         const backdrop = document.createElement("div");
         backdrop.className = "nex-welcome-backdrop";
@@ -125,12 +137,14 @@
         welcome.textContent = "Welcome";
         screen.append(backdrop, logo, welcome);
         function finish() {
-            screen.remove();
+            window.cancelAnimationFrame(frame);
             state.nexWelcome = "played";
+            screen.remove();
             window.clearTimeout(cleanup);
         }
         const cleanup = window.setTimeout(finish, 2800);
         logo.addEventListener("animationend", finish, { once: true });
+        trackWordmark();
         state.nexWelcome = "playing";
         document.body.append(screen);
     }).catch(() => {
