@@ -37,11 +37,12 @@ IS_DARK = st.session_state.dark_mode
 
 if IS_DARK:
     BG_VAR = "#091224"
-    GLASS_BASE = "rgba(19, 31, 54, 0.84)"
+    GLASS_BASE = "rgba(19, 31, 54, 0.72)"
     GLASS_EDGE = "rgba(174, 207, 255, 0.20)"
     GLASS_SHEEN = "rgba(151, 200, 255, 0.11)"
-    GLOW_LEFT = "#16394A"
-    GLOW_RIGHT = "#25325D"
+    GLOW_LEFT = "#215878"
+    GLOW_RIGHT = "#504386"
+    GLOW_BOTTOM = "#16616E"
     SURFACE_VAR = "#131C31"
     CELL_HOVER_VAR = "#1A253C"
     THEAD_BG_VAR = "#192338"
@@ -68,11 +69,12 @@ if IS_DARK:
     BTN_GLASS_BG = "rgba(30, 41, 59, 0.50)"
 else:
     BG_VAR = "#EEF4FB"
-    GLASS_BASE = "rgba(255, 255, 255, 0.76)"
+    GLASS_BASE = "rgba(255, 255, 255, 0.64)"
     GLASS_EDGE = "rgba(255, 255, 255, 0.93)"
-    GLASS_SHEEN = "rgba(255, 255, 255, 0.87)"
-    GLOW_LEFT = "#D5F2F0"
-    GLOW_RIGHT = "#D8E3FF"
+    GLASS_SHEEN = "rgba(255, 255, 255, 0.58)"
+    GLOW_LEFT = "#9FE6EB"
+    GLOW_RIGHT = "#C5B5FF"
+    GLOW_BOTTOM = "#AED8FF"
     SURFACE_VAR = "#FFFFFF"
     CELL_HOVER_VAR = "#FAFBFD"
     THEAD_BG_VAR = "#EEF1F5"
@@ -231,23 +233,34 @@ st.markdown(
         color: var(--ink);
     }}
     .stApp {{ isolation: isolate; }}
-    .stApp::before {{
+    .stApp::before, .stApp::after {{
         content: "";
         position: fixed;
-        z-index: -1;
-        inset: -14%;
+        inset: -18%;
         pointer-events: none;
+    }}
+    .stApp::before {{
+        z-index: -2;
         background:
-            radial-gradient(ellipse at 19% 23%, {GLOW_LEFT} 0%, transparent 50%),
-            radial-gradient(ellipse at 83% 32%, {GLOW_RIGHT} 0%, transparent 52%),
-            radial-gradient(ellipse at 58% 86%, {GLOW_LEFT} 0%, transparent 49%);
+            radial-gradient(ellipse at 23% 27%, {GLOW_LEFT} 0%, transparent 52%),
+            radial-gradient(ellipse at 81% 24%, {GLOW_RIGHT} 0%, transparent 51%);
+    }}
+    .stApp::after {{
+        z-index: -1;
+        background: radial-gradient(ellipse at 55% 82%, {GLOW_BOTTOM} 0%, transparent 48%);
+        opacity: .72;
     }}
     @keyframes wallpaper-drift {{
-        from {{ transform: translate3d(-4%, -2%, 0) scale(1); }}
-        to {{ transform: translate3d(5%, 4%, 0) scale(1.13); }}
+        from {{ transform: translate3d(-10%, -7%, 0) scale(1); }}
+        to {{ transform: translate3d(11%, 9%, 0) scale(1.13); }}
+    }}
+    @keyframes wallpaper-glow {{
+        from {{ transform: translate3d(10%, 6%, 0) scale(1.06); }}
+        to {{ transform: translate3d(-11%, -9%, 0) scale(1.18); }}
     }}
     @media (prefers-reduced-motion: no-preference) {{
-        .stApp::before {{ animation: wallpaper-drift 24s ease-in-out infinite alternate; }}
+        .stApp::before {{ animation: wallpaper-drift 13s ease-in-out infinite alternate; }}
+        .stApp::after {{ animation: wallpaper-glow 17s ease-in-out infinite alternate; }}
     }}
     header[data-testid="stHeader"] {{
         background-color: transparent !important;
