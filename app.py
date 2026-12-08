@@ -1995,63 +1995,107 @@ else:
     )
 
 
-def get_gemini_api_key():
-    def _extract_from_obj(obj):
-        if obj is None:
-            return ""
-        if isinstance(obj, str):
-            return obj.strip()
-        if hasattr(obj, "get"):
-            for k in ["GEMINI_API_KEY", "gemini_api_key", "GOOGLE_API_KEY", "google_api_key", "api_key", "API_KEY"]:
-                v = obj.get(k)
-                if isinstance(v, str) and v.strip():
-                    return v.strip()
-        return ""
-
+def gemini_setting(names, nested_names=()):
     try:
-        for k in ["GEMINI_API_KEY", "gemini_api_key", "GOOGLE_API_KEY", "google_api_key"]:
-            if k in st.secrets and isinstance(st.secrets[k], str) and st.secrets[k].strip():
-                return st.secrets[k].strip()
-        for _, v in st.secrets.items():
-            found = _extract_from_obj(v)
-            if found:
-                return found
-    except Exception:
+        for name in names:
+            value = st.secrets.get(name)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        for section in ("gemini", "google_genai"):
+            settings = st.secrets.get(section, {})
+            if hasattr(settings, "get"):
+                for name in (*names, *nested_names):
+                    value = settings.get(name)
+                    if isinstance(value, str) and value.strip():
+                        return value.strip()
+    except FileNotFoundError:
         pass
 
-    for env_k in ["GEMINI_API_KEY", "GOOGLE_API_KEY"]:
-        env_v = os.environ.get(env_k, "").strip()
-        if env_v:
-            return env_v
+    for name in names:
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
     return ""
 
 
-GEMINI_KEY = get_gemini_api_key()
-GEMINI_READY = bool(GEMINI_KEY)
+def get_gemini_api_key():
+    return gemini_setting(
+        ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_API_KEY", "GEMINI_KEY", "gemini_api_key", "google_api_key"),
+        ("api_key", "API_KEY"),
+    )
 
+
+GEMINI_KEY = get_gemini_api_key()
+GEMINI_MODEL = gemini_setting(("GEMINI_MODEL",), ("model",)).removeprefix("models/")
+
+
+def generate_gemini_text(contents, config):
+    from google import genai
+    from google.genai import errors, types
+
+    models = tuple(dict.fromkeys(filter(None, (GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"))))
+    with genai.Client(
+        api_key=GEMINI_KEY,
+        http_options=types.HttpOptions(timeout=12_000, retry_options=types.HttpRetryOptions(attempts=1)),
+    ) as client:
+        for index, model in enumerate(models):
+            try:
+                reply = client.models.generate_content(model=model, contents=contents, config=config).text
+            except errors.APIError as error:
+                if error.code == 404 and index + 1 < len(models):
+                    continue
+                raise
+            if reply and reply.strip():
+                return reply.strip()
+            raise ValueError("Empty Gemini response")
+
+
+def gemini_failure_message(error):
+    code = getattr(error, "code", None)
+    if code in (401, 403) or "API_KEY_INVALID" in str(error):
+        return "Gemini rejected the API key or its permissions."
+    if code == 429:
+        return "Gemini quota or rate limit reached."
+    if code == 404:
+        return "No configured Gemini model is available to this project."
+    if isinstance(error, ImportError):
+        return "The Gemini SDK could not be loaded."
+    if isinstance(error, ValueError):
+        return "Gemini returned no text."
+    return "Gemini did not respond. Try the connection test again."
+
+
+def check_gemini_connection():
+    from google.genai import types
+
+    generate_gemini_text(
+        "Connection test. Reply with OK.",
+        types.GenerateContentConfig(max_output_tokens=128),
+    )
+
+
+def local_clinical_reply(user_question):
+    q = user_question.lower()
+    if any(w in q for w in ["ph", "acid", "alkal", "hco3", "paco2", "co2"]):
+        ans = acid_base_msg
+    elif any(w in q for w in ["draw", "sample", "blood", "hour", "when"]):
+        ans = sampling_msg
+    elif any(w in q for w in ["pao2", "oxy", "p/f", "pf", "ards", "hypox"]):
+        ans = oxygenation_msg
+    elif any(w in q for w in ["shap", "vent", "fio2", "rr", "anfis"]):
+        ans = shap_vent_msg
+    elif any(w in q for w in ["shock", "hr", "heart", "hemo", "spo2"]):
+        ans = hemo_msg
+    else:
+        ans = f"For {detected_pid}: {live_briefing} {acid_base_msg}"
+    return ans
 
 def ask_gemini_clinical(user_question, chat_history):
-    if not GEMINI_READY:
-        q = user_question.lower()
-        if any(w in q for w in ["ph", "acid", "alkal", "hco3", "paco2", "co2"]):
-            ans = acid_base_msg
-        elif any(w in q for w in ["draw", "sample", "blood", "hour", "when"]):
-            ans = sampling_msg
-        elif any(w in q for w in ["pao2", "oxy", "p/f", "pf", "ards", "hypox"]):
-            ans = oxygenation_msg
-        elif any(w in q for w in ["shap", "vent", "fio2", "rr", "anfis"]):
-            ans = shap_vent_msg
-        elif any(w in q for w in ["shock", "hr", "heart", "hemo", "spo2"]):
-            ans = hemo_msg
-        else:
-            ans = f"For {detected_pid}: {live_briefing} {acid_base_msg}"
-        return ans
+    if not GEMINI_KEY:
+        return local_clinical_reply(user_question)
 
     try:
-        from google import genai
         from google.genai import types
-
-        client = genai.Client(api_key=GEMINI_KEY)
 
         system_prompt = f"""You are Nex Clinical AI, an intelligent ICU clinical decision support copilot powered by Gemini inside a Fecal Peritonitis Arterial Blood Gas (ABG) Forecasting Dashboard (UiTM Pasir Gudang).
 
@@ -2084,45 +2128,20 @@ CLINICAL COMMUNICATION RULES:
             types.Content(role="user", parts=[types.Part.from_text(text=user_question)])
         )
 
-        available_models = []
-        try:
-            for m in client.models.list():
-                m_name = getattr(m, "name", "")
-                if "gemini" in m_name.lower() and "flash" in m_name.lower():
-                    available_models.append(m_name.replace("models/", ""))
-        except Exception:
-            pass
-
-        model_candidates = list(
-            dict.fromkeys(available_models + ["gemini-2.5-flash", "gemini-2.0-flash"])
+        reply = generate_gemini_text(
+            contents,
+            types.GenerateContentConfig(
+                system_instruction=system_prompt,
+                temperature=0.35,
+                max_output_tokens=512,
+            ),
         )
+    except Exception as error:
+        st.session_state.gemini_connection = (False, gemini_failure_message(error))
+        return local_clinical_reply(user_question)
 
-        response = None
-        last_err = None
-        for m_name in model_candidates:
-            try:
-                response = client.models.generate_content(
-                    model=m_name,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_prompt,
-                        temperature=0.35,
-                        max_output_tokens=300,
-                    ),
-                )
-                if response and (response.text or "").strip():
-                    break
-            except Exception as e_model:
-                last_err = e_model
-                continue
-
-        if response is None:
-            raise last_err if last_err else RuntimeError("No Gemini model available")
-
-        reply_text = (response.text or "").strip()
-        return reply_text if reply_text else live_briefing
-    except Exception as e:
-        return f"{live_briefing} {acid_base_msg}"
+    st.session_state.gemini_connection = (True, "Gemini responded successfully.")
+    return reply
 
 
 @st.fragment
@@ -2130,8 +2149,15 @@ def render_nex():
     with st.popover("Nex AI", key="nex_toggle_btn", help="Nex Clinical AI", width="content"):
         patient_chat_history = st.session_state.nex_chats_by_pid.get(chat_pid, [])
         with st.container(key="nex_glass_panel"):
-            badge_str = "✦ Gemini Live" if GEMINI_READY else "Local Clinical AI"
-            st.markdown(f"**Nex Clinical AI · {detected_pid}** (`{badge_str}`)")
+            st.markdown(f"**Nex Clinical AI · {detected_pid}**")
+            connection_status = st.empty()
+            if GEMINI_KEY and st.button("Test Gemini connection", key="gemini_test"):
+                with st.spinner("Testing Gemini..."):
+                    try:
+                        check_gemini_connection()
+                        st.session_state.gemini_connection = (True, "Gemini connection verified.")
+                    except Exception as error:
+                        st.session_state.gemini_connection = (False, gemini_failure_message(error))
             st.info(live_briefing)
 
             quick_questions = (
@@ -2162,6 +2188,17 @@ def render_nex():
                 ]
                 patient_chat_history = (patient_chat_history + new_turns)[-16:]
                 st.session_state.nex_chats_by_pid[chat_pid] = patient_chat_history
+
+            if not GEMINI_KEY:
+                connection_status.caption("Local Clinical AI · GEMINI_API_KEY is missing from app secrets.")
+            else:
+                status = st.session_state.get("gemini_connection")
+                if status is None:
+                    connection_status.caption("Gemini is configured · connection not tested yet.")
+                elif status[0]:
+                    connection_status.caption(f"✦ Gemini Live · {status[1]}")
+                else:
+                    connection_status.warning(f"{status[1]} Local Clinical AI is available.")
 
             with chat_log:
                 for turn in patient_chat_history[-6:]:

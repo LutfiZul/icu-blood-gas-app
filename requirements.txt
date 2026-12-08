@@ -10,4 +10,4 @@ xlrd>=2.0.1
 torch
 joblib
 scikit-learn
-google-genai>=1.0.0
+google-genai>=3.6.1
