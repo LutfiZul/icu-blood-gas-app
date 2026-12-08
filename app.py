@@ -417,6 +417,24 @@ st.markdown(
         border-radius: 14px;
         overflow-wrap: anywhere;
     }}
+    .st-key-nex_glass_panel [data-testid="stChatMessageContent"] {{
+        min-width: 0;
+        color: var(--ink);
+        overflow-wrap: anywhere;
+    }}
+    .st-key-nex_glass_panel [data-testid="stChatMessageContent"] [data-testid="stMarkdownContainer"],
+    .st-key-nex_glass_panel [data-testid="stChatMessageContent"] [data-testid="stMarkdownContainer"]
+        :is(p, li, strong, em, h1, h2, h3, h4, h5, h6, blockquote, th, td) {{
+        color: var(--ink) !important;
+    }}
+    .st-key-nex_glass_panel [data-testid="stChatMessageContent"] [data-testid="stMarkdownContainer"] a {{
+        color: var(--accent) !important;
+        text-decoration: underline;
+    }}
+    .st-key-nex_glass_panel [data-testid="stChatMessageContent"] [data-testid="stMarkdownContainer"] code {{
+        color: var(--ink) !important;
+        background: var(--accent-soft);
+    }}
     .st-key-nex_glass_panel textarea {{
         color: var(--ink);
         background: var(--surface);
