@@ -1364,7 +1364,7 @@ pao2_0 = baseline_input("pao2", "Baseline PaO2 (mmHg)", 1.0, 400.0, 1.0)
 paco2_0 = baseline_input("paco2", "Baseline PaCO2 (mmHg)", 1.0, 150.0, 1.0)
 hco3_0 = baseline_input("hco3", "Baseline HCO3 (mmol/L)", 1.0, 60.0, 0.1)
 
-side_h("Vitals and ventilator settings")
+side_h("Vital signs & respiratory inputs")
 
 
 def synced_input(label, min_val, max_val, default, step, key_prefix):
@@ -1821,7 +1821,7 @@ with col_right:
     st.plotly_chart(fig_3d, use_container_width=True, key="panel_b")
 
     st.markdown(
-        f'<p class="note">Maps ventilator settings to oxygenation. At FiO₂ <strong>{fio2}%</strong> and RR '
+        f'<p class="note">Shows estimated oxygenation across FiO₂ and breathing rates. At FiO₂ <strong>{fio2}%</strong> and RR '
         f'<strong>{rr} bpm</strong>, estimated PaO₂ is <strong>{est_surface_pao2} mmHg</strong> (red marker). '
         'Drag to rotate.</p>',
         unsafe_allow_html=True,
