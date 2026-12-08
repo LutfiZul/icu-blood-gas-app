@@ -1,6 +1,7 @@
 from datetime import datetime
 import json
 import os
+from pathlib import Path
 import re
 import time
 import joblib
@@ -25,10 +26,9 @@ st.set_page_config(
 if "dark_mode" not in st.session_state:
     st.session_state.dark_mode = False
 
-theme_icon = "🌙" if st.session_state.dark_mode else "💡"
-if st.button(theme_icon, key="theme_toggle_btn", help="Tukar Dark / Light Mode"):
+def toggle_theme():
     st.session_state.dark_mode = not st.session_state.dark_mode
-    st.rerun()
+
 
 KPA_TO_MMHG = 7.50062
 IS_DARK = st.session_state.dark_mode
@@ -56,9 +56,7 @@ if IS_DARK:
     SIDEBAR_GLASS_BG = "rgba(15, 23, 42, 0.48)"
     SIDEBAR_GLASS_BORDER = "rgba(255, 255, 255, 0.20)"
     SIDEBAR_GLASS_SHADOW = "4px 0 32px rgba(0, 0, 0, 0.45), inset -1px 0 0 rgba(255, 255, 255, 0.14)"
-    BUBBLE_GLASS_BG = "rgba(15, 23, 42, 0.34)"
     BUBBLE_GLASS_BORDER = "rgba(255, 255, 255, 0.24)"
-    BUBBLE_GLASS_SHADOW = "0 24px 48px rgba(0, 0, 0, 0.55), inset 0 1.5px 1px rgba(255, 255, 255, 0.32), inset 0 -1px 1px rgba(255, 255, 255, 0.08)"
     CHIP_GLASS_BG = "rgba(255, 255, 255, 0.08)"
     BTN_GLASS_BG = "rgba(30, 41, 59, 0.50)"
 else:
@@ -84,9 +82,7 @@ else:
     SIDEBAR_GLASS_BG = "rgba(255, 255, 255, 0.52)"
     SIDEBAR_GLASS_BORDER = "rgba(255, 255, 255, 0.85)"
     SIDEBAR_GLASS_SHADOW = "4px 0 30px rgba(15, 23, 42, 0.08), inset -1px 0 0 rgba(255, 255, 255, 0.90)"
-    BUBBLE_GLASS_BG = "rgba(255, 255, 255, 0.36)"
     BUBBLE_GLASS_BORDER = "rgba(255, 255, 255, 0.88)"
-    BUBBLE_GLASS_SHADOW = "0 20px 44px rgba(15, 23, 42, 0.16), inset 0 1.5px 1px rgba(255, 255, 255, 0.95), inset 0 -1px 1px rgba(255, 255, 255, 0.45)"
     CHIP_GLASS_BG = "rgba(255, 255, 255, 0.45)"
     BTN_GLASS_BG = "rgba(255, 255, 255, 0.52)"
 
@@ -125,118 +121,25 @@ st.markdown(
     header[data-testid="stHeader"] {{
         background-color: transparent !important;
     }}
-    .main .block-container {{
+    [data-testid="stMainBlockContainer"] {{
         max-width: 1320px;
-        padding: 2rem 2.5rem 6.5rem 2.5rem;
+        padding: 4rem 2.5rem 2.5rem;
     }}
     #MainMenu, footer {{ visibility: hidden; }}
 
-    /* Theme Toggle Pill (iOS Liquid Glass) */
-    div.st-key-theme_toggle_btn {{
-        position: fixed !important;
-        top: 56px !important;
-        right: 16px !important;
-        z-index: 9999999 !important;
-        width: auto !important;
+    .st-key-nex_glass_panel {{
+        background: var(--surface);
+        border-radius: 18px;
+        box-shadow: var(--shadow-sm);
     }}
-    div.st-key-theme_toggle_btn button {{
-        width: 40px !important;
-        height: 40px !important;
-        min-height: 40px !important;
-        padding: 0 !important;
-        border-radius: 50% !important;
-        background: {BTN_GLASS_BG} !important;
-        backdrop-filter: blur(20px) saturate(180%) !important;
-        -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
-        border: 1px solid {SIDEBAR_GLASS_BORDER} !important;
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14) !important;
-        font-size: 18px !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        transition: transform 0.2s ease, border-color 0.2s ease !important;
+    .st-key-nex_glass_panel [data-testid="stChatMessage"] {{
+        color: var(--ink);
+        background: var(--bg);
+        overflow-wrap: anywhere;
     }}
-    div.st-key-theme_toggle_btn button:hover {{
-        border-color: var(--accent) !important;
-        transform: scale(1.06);
-    }}
-
-    @keyframes nexGlassSpringIn {{
-        0% {{
-            opacity: 0;
-            transform: translateX(-50%) translateY(24px) scale(0.86);
-        }}
-        100% {{
-            opacity: 1;
-            transform: translateX(-50%) translateY(0) scale(1);
-        }}
-    }}
-
-    @keyframes nexOrbGlow {{
-        0%, 100% {{
-            box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28), inset 0 1.5px 1px rgba(255, 255, 255, 0.42);
-        }}
-        50% {{
-            box-shadow: 0 12px 34px rgba(11, 110, 110, 0.48), inset 0 1.5px 1px rgba(255, 255, 255, 0.55);
-        }}
-    }}
-
-    /* Floating Nex Assistant Button (Pure Native Streamlit - Always Visible, Zero Cross-Frame Issues) */
-    div.st-key-nex_toggle_btn {{
-        position: fixed !important;
-        bottom: 20px !important;
-        left: 50% !important;
-        transform: translateX(-50%) !important;
-        z-index: 9999998 !important;
-        width: auto !important;
-    }}
-    div.st-key-nex_toggle_btn button {{
-        border-radius: 999px !important;
-        padding: 0 18px !important;
-        height: 48px !important;
-        min-height: 48px !important;
-        background: rgba(18, 28, 48, 0.62) !important;
-        backdrop-filter: blur(28px) saturate(210%) !important;
-        -webkit-backdrop-filter: blur(28px) saturate(210%) !important;
-        color: #FFFFFF !important;
-        border: 1px solid rgba(255, 255, 255, 0.36) !important;
-        animation: nexOrbGlow 3.2s infinite ease-in-out !important;
-        font-weight: 600 !important;
-        font-size: 13.5px !important;
-        white-space: nowrap !important;
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        gap: 6px !important;
-        transition: all 0.32s cubic-bezier(0.34, 1.38, 0.64, 1) !important;
-    }}
-    div.st-key-nex_toggle_btn button:hover {{
-        background: rgba(11, 110, 110, 0.78) !important;
-        transform: scale(1.04) !important;
-    }}
-    div.st-key-nex_toggle_btn button:active {{
-        transform: scale(0.94) !important;
-    }}
-
-    /* Native Nex Clinical AI iOS Liquid Glass Panel */
-    div.st-key-nex_glass_panel {{
-        position: fixed !important;
-        bottom: 76px !important;
-        left: 50% !important;
-        transform: translateX(-50%) !important;
-        transform-origin: bottom center !important;
-        width: min(410px, 90vw) !important;
-        max-height: 54vh !important;
-        overflow-y: auto !important;
-        z-index: 9999997 !important;
-        background: {BUBBLE_GLASS_BG} !important;
-        backdrop-filter: blur(28px) saturate(200%) !important;
-        -webkit-backdrop-filter: blur(28px) saturate(200%) !important;
-        border: 1px solid {BUBBLE_GLASS_BORDER} !important;
-        border-radius: 24px !important;
-        padding: 14px 16px !important;
-        box-shadow: {BUBBLE_GLASS_SHADOW} !important;
-        animation: nexGlassSpringIn 0.36s cubic-bezier(0.22, 1.18, 0.36, 1) forwards !important;
+    .st-key-nex_glass_panel textarea {{
+        color: var(--ink);
+        background: var(--surface);
     }}
     div.st-key-nex_glass_panel button {{
         border-radius: 999px !important;
@@ -306,7 +209,7 @@ st.markdown(
         .dev-label-phone {{ display: inline; }}
         .dev-label-tablet, .dev-label-desktop {{ display: none; }}
     }}
-    @media (min-width: 768px) and (max-width: 1199px) {{
+    @media (767px < width < 1200px) {{
         .dev-label-tablet {{ display: inline; }}
         .dev-label-phone, .dev-label-desktop {{ display: none; }}
     }}
@@ -362,7 +265,6 @@ st.markdown(
         background: var(--surface);
         border: 1px solid var(--rule);
         border-radius: 8px;
-        margin-bottom: 14px;
         box-shadow: var(--shadow-sm);
         overflow: hidden;
     }}
@@ -484,8 +386,8 @@ st.markdown(
     }}
 
     @media (max-width: 767px) {{
-        .main .block-container {{
-            padding: 1.1rem 1rem 6rem 1rem !important;
+        [data-testid="stMainBlockContainer"] {{
+            padding: 4rem 1rem 2rem !important;
         }}
         .readouts.c3 {{ grid-template-columns: 1fr !important; }}
         .readouts.c5 {{ grid-template-columns: repeat(2, 1fr) !important; }}
@@ -499,20 +401,18 @@ st.markdown(
         .cell:last-child {{ border-bottom: none; }}
         .patient-bar .item {{ flex: 1 1 45%; border-bottom: 1px solid var(--rule); padding: 9px 14px; }}
         div[data-testid="stHorizontalBlock"] {{ flex-direction: column !important; gap: 1rem !important; }}
-        div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {{
+        div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
             width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important;
         }}
-        div.st-key-nex_toggle_btn {{ bottom: 14px !important; }}
-        div.st-key-nex_glass_panel {{ bottom: 68px !important; }}
     }}
 
-    @media (min-width: 768px) and (max-width: 1199px) {{
-        .main .block-container {{ padding: 1.6rem 1.8rem 6rem 1.8rem !important; }}
+    @media (767px < width < 1200px) {{
+        [data-testid="stMainBlockContainer"] {{ padding: 4rem 1.8rem 2rem !important; }}
         .readouts.c3 {{ grid-template-columns: repeat(3, 1fr); }}
         .readouts.c5 {{ grid-template-columns: repeat(3, 1fr); }}
         .readouts.c5 .cell {{ border-bottom: 1px solid var(--rule); }}
         div[data-testid="stHorizontalBlock"] {{ flex-direction: column !important; gap: 1.2rem !important; }}
-        div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {{
+        div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
             width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important;
         }}
     }}
@@ -565,6 +465,10 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+theme_icon = "🌙" if IS_DARK else "💡"
+st.button(theme_icon, key="theme_toggle_btn", help="Switch light/dark mode", on_click=toggle_theme)
+nex_slot = st.container()
+
 # ------------------------------------------------------------------
 # 2. MODEL PIPELINE (BiLSTM-ATTENTION)
 # ------------------------------------------------------------------
@@ -610,14 +514,14 @@ class BiLSTMModel(nn.Module):
 
 @st.cache_resource(show_spinner=False)
 def load_trained_pipeline():
-    model_path = os.path.join("models", "bilstm_attention_cdss.pt")
-    scaler_x_path = os.path.join("models", "scaler_features.pkl")
-    scaler_y_path = os.path.join("models", "scaler_target.pkl")
+    app_dir = Path(__file__).resolve().parent
+    model_dir = app_dir / "models"
+    if not (model_dir / "bilstm_attention_cdss.pt").exists():
+        model_dir = app_dir
 
-    if not os.path.exists(model_path):
-        model_path = "bilstm_attention_cdss.pt"
-        scaler_x_path = "scaler_features.pkl"
-        scaler_y_path = "scaler_target.pkl"
+    model_path = model_dir / "bilstm_attention_cdss.pt"
+    scaler_x_path = model_dir / "scaler_features.pkl"
+    scaler_y_path = model_dir / "scaler_target.pkl"
 
     model = BiLSTMModel(input_dim=7, hidden_dim=64, num_layers=2, output_dim=3)
     model.load_state_dict(torch.load(model_path, map_location=torch.device("cpu")))
@@ -730,7 +634,8 @@ def get_patient_latest(patient_id):
         df = bq_client.query(sql, job_config=job_config).to_dataframe()
         if len(df) == 0:
             return None
-        return df.iloc[0].to_dict()
+        row = df.iloc[0].astype(object)
+        return row.where(row.notna(), None).to_dict()
     except Exception:
         return None
 
@@ -975,9 +880,16 @@ def trigger_patient_search():
             st.session_state.active_patient = rec_bq
 
 
-search_q = st.sidebar.text_input(
+def reset_patient_search():
+    st.session_state.search_box = ""
+    st.session_state.search_query = ""
+    st.session_state.selected_csv_pid = None
+    st.session_state.pop("csv_pid_selector", None)
+
+
+st.session_state.setdefault("search_box", st.session_state.search_query)
+st.sidebar.text_input(
     "Search patient ID or number",
-    value=st.session_state.search_query,
     placeholder="ICU-FP17-500 or 500",
     key="search_box",
     on_change=trigger_patient_search,
@@ -985,17 +897,10 @@ search_q = st.sidebar.text_input(
 
 col_s1, col_s2 = st.sidebar.columns([2, 1])
 with col_s1:
-    if st.button("Search", use_container_width=True):
-        trigger_patient_search()
-        st.rerun()
+    st.button("Search", use_container_width=True, on_click=trigger_patient_search)
 
 with col_s2:
-    if st.button("Reset", use_container_width=True):
-        st.session_state.search_query = ""
-        st.session_state.selected_csv_pid = None
-        if "csv_pid_selector" in st.session_state:
-            del st.session_state["csv_pid_selector"]
-        st.rerun()
+    st.button("Reset", use_container_width=True, on_click=reset_patient_search)
 
 if CLOUD_ENABLED:
     with st.spinner("Querying cloud records..."):
@@ -1027,6 +932,9 @@ if CLOUD_ENABLED:
                 if st.button("Delete", use_container_width=True):
                     ok, msg = delete_patient_records(selected_pid)
                     if ok:
+                        active_record = st.session_state.active_patient
+                        if active_record and str(active_record.get("patient_id")) == selected_pid:
+                            st.session_state.active_patient = None
                         side_note(f"Deleted {selected_pid}.", "ok")
                         st.rerun()
                     else:
@@ -1073,16 +981,21 @@ defaults = {
 
 patient_record = {}
 derived_metrics = {}
+st.session_state.conversion_notes = []
+record_source = None
 
 if uploaded_file is not None:
     try:
         with st.spinner("Reading file..."):
+            uploaded_file.seek(0)
             df_up = (
                 pd.read_csv(uploaded_file)
                 if uploaded_file.name.lower().endswith(".csv")
                 else pd.read_excel(uploaded_file)
             )
 
+        if df_up.empty:
+            raise ValueError("The file has no patient rows.")
         mapping, matched = auto_map_columns(df_up.columns)
 
         if "patient_id" not in mapping and len(df_up.columns) > 0:
@@ -1144,6 +1057,7 @@ if uploaded_file is not None:
                 else int(float(patient_record["fio2_0"]))
             )
 
+        record_source = ("upload", uploaded_file.file_id)
         st.session_state.upload_status = "success"
         unit_note = " (kPa converted to mmHg)" if patient_record.get("_kpa_converted") else ""
         st.session_state.upload_message = f"Loaded {len(df_up)} rows, {len(matched)} fields matched{unit_note}"
@@ -1156,9 +1070,13 @@ if uploaded_file is not None:
         st.session_state.upload_status = "error"
         st.session_state.upload_message = f"Could not read the file: {str(e)[:80]}"
         show_upload_error(st.session_state.upload_message)
+        st.stop()
 
 elif st.session_state.active_patient is not None:
+    st.session_state.upload_status = None
+    st.session_state.upload_message = ""
     rec = dict(st.session_state.active_patient)
+    record_source = ("registry", rec.get("upload_timestamp"))
     conv_notes = []
     if rec.get("pao2_0") is not None and float(rec["pao2_0"]) <= 35.0:
         val = float(rec["pao2_0"])
@@ -1188,16 +1106,25 @@ elif st.session_state.active_patient is not None:
     patient_record = rec
     derived_metrics = compute_derived_abg(rec)
 
-detected_pid = str(patient_record.get("patient_id") or "ICU-FP17-001")
-if st.session_state.current_active_pid != detected_pid:
+else:
+    st.session_state.upload_status = None
+    st.session_state.upload_message = ""
+
+detected_pid = str(patient_record.get("patient_id") or defaults["patient_id"])
+chat_pid = detected_pid
+if uploaded_file is not None and not patient_record.get("patient_id"):
+    chat_pid = ("unidentified_upload", uploaded_file.file_id)
+input_context = (detected_pid, record_source)
+if st.session_state.get("patient_input_context") != input_context:
+    previous_pid = st.session_state.current_active_pid
+    for pid in {previous_pid, detected_pid}:
+        for field in ("ph", "pao2", "paco2", "hco3"):
+            st.session_state.pop(f"in_{field}_{pid}", None)
+        for field in ("hr", "spo2", "rr", "fio2"):
+            st.session_state.pop(f"{field}_slider_{pid}", None)
+            st.session_state.pop(f"{field}_num_{pid}", None)
+    st.session_state.patient_input_context = input_context
     st.session_state.current_active_pid = detected_pid
-    keys_to_clear = [
-        k
-        for k in list(st.session_state.keys())
-        if any(x in k for x in ["_slider", "_num", "in_ph", "in_pao2", "in_paco2", "in_hco3"])
-    ]
-    for k in keys_to_clear:
-        del st.session_state[k]
 
 if patient_record and (patient_record.get("patient_id") or patient_record.get("age")):
     pid = patient_record.get("patient_id") or "—"
@@ -1218,10 +1145,20 @@ if patient_record and (patient_record.get("patient_id") or patient_record.get("a
 side_h("Baseline ABG (hour 0)")
 active_pid_key = detected_pid
 
-ph_0 = st.sidebar.number_input("Baseline pH", 6.50, 7.80, float(defaults["ph_0"]), 0.01, key=f"in_ph_{active_pid_key}")
-pao2_0 = st.sidebar.number_input("Baseline PaO2 (mmHg)", 1.0, 400.0, float(defaults["pao2_0"]), 1.0, key=f"in_pao2_{active_pid_key}")
-paco2_0 = st.sidebar.number_input("Baseline PaCO2 (mmHg)", 1.0, 150.0, float(defaults["paco2_0"]), 1.0, key=f"in_paco2_{active_pid_key}")
-hco3_0 = st.sidebar.number_input("Baseline HCO3 (mmol/L)", 1.0, 60.0, float(defaults["hco3_0"]), 0.1, key=f"in_hco3_{active_pid_key}")
+def baseline_input(field, label, minimum, maximum, step):
+    value = float(defaults[f"{field}_0"])
+    if not minimum <= value <= maximum:
+        st.sidebar.error(f"{label} is outside the supported input range ({minimum:g}–{maximum:g}). Check the source record.")
+        st.stop()
+    return st.sidebar.number_input(
+        label, minimum, maximum, value, step, key=f"in_{field}_{active_pid_key}"
+    )
+
+
+ph_0 = baseline_input("ph", "Baseline pH", 6.50, 7.80, 0.01)
+pao2_0 = baseline_input("pao2", "Baseline PaO2 (mmHg)", 1.0, 400.0, 1.0)
+paco2_0 = baseline_input("paco2", "Baseline PaCO2 (mmHg)", 1.0, 150.0, 1.0)
+hco3_0 = baseline_input("hco3", "Baseline HCO3 (mmol/L)", 1.0, 60.0, 0.1)
 
 side_h("Vitals and ventilator settings")
 
@@ -1229,11 +1166,13 @@ side_h("Vitals and ventilator settings")
 def synced_input(label, min_val, max_val, default, step, key_prefix):
     slider_key = f"{key_prefix}_slider_{active_pid_key}"
     num_key = f"{key_prefix}_num_{active_pid_key}"
+    if not np.isfinite(float(default)):
+        st.sidebar.error(f"{label} must be a finite number. Check the source record.")
+        st.stop()
     default_clamped = max(min_val, min(max_val, int(round(float(default)))))
 
-    if slider_key not in st.session_state:
-        st.session_state[slider_key] = default_clamped
-        st.session_state[num_key] = default_clamped
+    st.session_state.setdefault(slider_key, default_clamped)
+    st.session_state.setdefault(num_key, st.session_state[slider_key])
 
     def update_slider():
         st.session_state[slider_key] = st.session_state[num_key]
@@ -1250,7 +1189,6 @@ def synced_input(label, min_val, max_val, default, step, key_prefix):
             min_val,
             max_val,
             key=num_key,
-            value=st.session_state[slider_key],
             on_change=update_slider,
             label_visibility="hidden",
             step=step,
@@ -1417,7 +1355,6 @@ if CLOUD_ENABLED and (uploaded_file is not None or st.session_state.active_patie
             ok, msg = push_to_bigquery(bq_record)
             if ok:
                 show_upload_success(f"Saved to BigQuery: {save_pid}")
-                st.session_state.search_query = ""
                 time.sleep(1.5)
                 st.rerun()
             else:
@@ -1985,78 +1922,48 @@ CLINICAL COMMUNICATION RULES:
         return f"{live_briefing} {acid_base_msg}"
 
 
-if detected_pid not in st.session_state.nex_chats_by_pid:
-    st.session_state.nex_chats_by_pid[detected_pid] = []
-
-patient_chat_history = st.session_state.nex_chats_by_pid[detected_pid]
-
-if st.session_state.nex_open:
-    with st.container(key="nex_glass_panel", border=True):
-        badge_str = "✦ Gemini Live" if GEMINI_READY else "Local Clinical AI"
-        head_c1, head_c2 = st.columns([4, 1])
-        with head_c1:
-            st.markdown(f"**Nex Clinical AI · {detected_pid}** (`{badge_str}`)")
-        with head_c2:
-            if st.button("✕", key="nex_close_inner_btn", use_container_width=True):
-                st.session_state.nex_open = False
-                st.rerun()
-
-        st.info(live_briefing)
-
-        q_c1, q_c2, q_c3 = st.columns(3)
-        with q_c1:
-            if st.button("Acid-Base", key="nex_q_ab", use_container_width=True):
-                with st.spinner("Analyzing..."):
-                    reply = ask_gemini_clinical("Assess 24-hour acid-base status and compensation.", patient_chat_history)
-                patient_chat_history.append({"role": "user", "text": "Acid-Base status"})
-                patient_chat_history.append({"role": "assistant", "text": reply})
-                st.session_state.nex_chats_by_pid[detected_pid] = patient_chat_history[-16:]
-                st.rerun()
-        with q_c2:
-            if st.button("Blood Draw", key="nex_q_draw", use_container_width=True):
-                with st.spinner("Analyzing..."):
-                    reply = ask_gemini_clinical("When is the next targeted blood draw required and why?", patient_chat_history)
-                patient_chat_history.append({"role": "user", "text": "Blood draw timing"})
-                patient_chat_history.append({"role": "assistant", "text": reply})
-                st.session_state.nex_chats_by_pid[detected_pid] = patient_chat_history[-16:]
-                st.rerun()
-        with q_c3:
-            if st.button("Oxygenation", key="nex_q_oxy", use_container_width=True):
-                with st.spinner("Analyzing..."):
-                    reply = ask_gemini_clinical("Evaluate oxygenation, P/F ratio, and ARDS severity.", patient_chat_history)
-                patient_chat_history.append({"role": "user", "text": "Oxygenation & P/F"})
-                patient_chat_history.append({"role": "assistant", "text": reply})
-                st.session_state.nex_chats_by_pid[detected_pid] = patient_chat_history[-16:]
-                st.rerun()
-
-        for turn in patient_chat_history[-6:]:
-            with st.chat_message("user" if turn["role"] == "user" else "assistant"):
-                st.write(turn["text"])
-
-        if "nex_input_seq" not in st.session_state:
-            st.session_state.nex_input_seq = 0
-
-        in_c1, in_c2 = st.columns([3.2, 1])
-        with in_c1:
-            user_prompt = st.text_input(
-                "Ask Nex Clinical AI",
-                placeholder="Tanya tentang pH, PaO2, P/F ratio atau blood draw...",
-                key=f"nex_chat_input_{detected_pid}_{st.session_state.nex_input_seq}",
-                label_visibility="collapsed",
-            )
-        with in_c2:
-            if st.button("Ask", key="nex_send_btn", type="primary", use_container_width=True):
-                if user_prompt and user_prompt.strip():
-                    q_clean = user_prompt.strip()
-                    with st.spinner("Nex thinking..."):
-                        reply = ask_gemini_clinical(q_clean, patient_chat_history)
-                    patient_chat_history.append({"role": "user", "text": q_clean})
-                    patient_chat_history.append({"role": "assistant", "text": reply})
-                    st.session_state.nex_chats_by_pid[detected_pid] = patient_chat_history[-16:]
-                    st.session_state.nex_input_seq += 1
-                    st.rerun()
-
-btn_label = "✦ Nex Assistant" if not st.session_state.nex_open else "✕ Close Nex"
-if st.button(btn_label, key="nex_toggle_btn"):
+def toggle_nex():
     st.session_state.nex_open = not st.session_state.nex_open
-    st.rerun()
+
+
+with nex_slot:
+    btn_label = "✕ Close Nex" if st.session_state.nex_open else "✦ Nex Assistant"
+    st.button(btn_label, key="nex_toggle_btn", on_click=toggle_nex)
+
+    if st.session_state.nex_open:
+        patient_chat_history = st.session_state.nex_chats_by_pid.get(chat_pid, [])
+        with st.container(key="nex_glass_panel", border=True):
+            badge_str = "✦ Gemini Live" if GEMINI_READY else "Local Clinical AI"
+            st.markdown(f"**Nex Clinical AI · {detected_pid}** (`{badge_str}`)")
+            st.info(live_briefing)
+
+            quick_questions = (
+                ("Acid-Base", "nex_q_ab", "Assess 24-hour acid-base status and compensation."),
+                ("Blood Draw", "nex_q_draw", "When is the next targeted blood draw required and why?"),
+                ("Oxygenation", "nex_q_oxy", "Evaluate oxygenation, P/F ratio, and ARDS severity."),
+            )
+            question = None
+            for column, (label, key, prompt) in zip(st.columns(3), quick_questions):
+                if column.button(label, key=key, use_container_width=True):
+                    question = prompt
+
+            for turn in patient_chat_history[-6:]:
+                with st.chat_message(turn["role"]):
+                    st.write(turn["text"])
+
+            user_prompt = st.chat_input(
+                "Ask about pH, PaO₂, P/F ratio, or blood draws",
+                key=f"nex_chat_input_{chat_pid}",
+            )
+            if user_prompt and user_prompt.strip():
+                question = user_prompt.strip()
+
+            if question:
+                with st.spinner("Nex thinking..."):
+                    reply = ask_gemini_clinical(question, patient_chat_history)
+                new_turns = [
+                    {"role": "user", "text": question},
+                    {"role": "assistant", "text": reply},
+                ]
+                st.session_state.nex_chats_by_pid[chat_pid] = (patient_chat_history + new_turns)[-16:]
+                st.rerun()
