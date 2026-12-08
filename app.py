@@ -99,6 +99,8 @@ else:
     BTN_GLASS_BG = "rgba(255, 255, 255, 0.52)"
 
 PLOT_FONT = dict(family="IBM Plex Sans, sans-serif", color=INK, size=12)
+PLOT_TEMPLATE = "plotly_dark" if IS_DARK else "plotly_white"
+PLOT_AXIS_TEXT = dict(tickfont=dict(color=INK), title_font=dict(color=INK))
 
 DARK_WIDGET_STYLES = """
     :root {
@@ -409,6 +411,29 @@ st.markdown(
         font-weight: 600 !important;
     }}
 
+    .st-key-app_brand_toolbar {{
+        position: relative;
+        min-height: 44px;
+    }}
+    .st-key-app_brand_toolbar .st-key-theme_toggle_btn {{
+        position: absolute;
+        top: 0;
+        right: 0;
+        width: max-content !important;
+        z-index: 1;
+    }}
+    .st-key-theme_toggle_btn button {{
+        min-width: 44px;
+        min-height: 44px;
+    }}
+    .nex-technology-brand {{
+        display: block;
+        width: min(calc(100% - 104px), 420px);
+        height: auto;
+        margin: 0 auto;
+        filter: drop-shadow(0 2px 3px rgba(20, 38, 70, .26));
+    }}
+
     /* Pure CSS Viewport Adaptive Device Badge (Zero JS Dependency) */
     .app-title {{
         display: flex;
@@ -692,6 +717,15 @@ def extract_trailing_number(text):
     return int(m.group(1)) if m else None
 
 
+with st.container(key="app_brand_toolbar"):
+    st.markdown(
+        '''<img class="nex-technology-brand" src="./app/static/nex-technology.png"
+        alt="NEX Technology — Engineering the future." width="900" height="300">''',
+        unsafe_allow_html=True,
+    )
+    theme_icon = "🌙" if IS_DARK else "💡"
+    st.button(theme_icon, key="theme_toggle_btn", help="Switch light/dark mode", on_click=toggle_theme)
+
 st.markdown(
     """
     <div class="app-title">
@@ -710,8 +744,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-theme_icon = "🌙" if IS_DARK else "💡"
-st.button(theme_icon, key="theme_toggle_btn", help="Switch light/dark mode", on_click=toggle_theme)
 nex_slot = st.container()
 
 # ------------------------------------------------------------------
@@ -1826,8 +1858,8 @@ with col_a:
             for r in (1, 2, 3):
                 fig_line.add_vline(x=h, line_dash="dot", line_color=C_CRIT, line_width=1, opacity=0.5, row=r, col=1)
 
-    fig_line.update_xaxes(gridcolor=GRID, linecolor=RULE, tickmode="linear", tick0=0, dtick=3)
-    fig_line.update_yaxes(gridcolor=GRID, linecolor=RULE)
+    fig_line.update_xaxes(gridcolor=GRID, linecolor=RULE, tickmode="linear", tick0=0, dtick=3, **PLOT_AXIS_TEXT)
+    fig_line.update_yaxes(gridcolor=GRID, linecolor=RULE, **PLOT_AXIS_TEXT)
     fig_line.update_xaxes(title_text="Hours after admission", row=3, col=1)
     fig_line.update_yaxes(title_text="PaO₂ (mmHg)", row=1, col=1)
     fig_line.update_yaxes(title_text="pH", row=2, col=1)
@@ -1838,14 +1870,15 @@ with col_a:
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
         font=PLOT_FONT,
+        template=PLOT_TEMPLATE,
         hovermode="x unified",
-        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0, font=dict(size=11)),
+        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0, font=dict(size=11, color=INK)),
     )
     fig_line.update_layout(
         uirevision=str(chat_pid),
         hoverlabel=dict(bgcolor=SURFACE_VAR, bordercolor=RULE, font=dict(color=INK)),
     )
-    st.plotly_chart(fig_line, use_container_width=True, key="panel_a")
+    st.plotly_chart(fig_line, theme=None, use_container_width=True, key="panel_a")
 
     status_text_a = (
         "stable over 24 h"
@@ -1882,10 +1915,10 @@ with col_right:
                 colorscale="Blues",
                 opacity=0.88,
                 colorbar=dict(
-                    title=dict(text="PaO₂", font=dict(size=10)),
+                    title=dict(text="PaO₂", font=dict(size=10, color=INK)),
                     thickness=10,
                     len=0.7,
-                    tickfont=dict(size=9),
+                    tickfont=dict(size=9, color=INK),
                 ),
             ),
             go.Scatter3d(
@@ -1898,9 +1931,16 @@ with col_right:
             ),
         ]
     )
-    axis_3d = dict(backgroundcolor="rgba(0,0,0,0)", gridcolor=GRID, showbackground=False, tickfont=dict(size=9))
+    axis_3d = dict(
+        backgroundcolor="rgba(0,0,0,0)",
+        gridcolor=GRID,
+        showbackground=False,
+        tickfont=dict(size=10, color=INK),
+        title_font=dict(color=INK),
+    )
     fig_3d.update_layout(
         scene=dict(
+            bgcolor="rgba(0,0,0,0)",
             xaxis=dict(title="FiO₂ (%)", **axis_3d),
             yaxis=dict(title="RR (bpm)", **axis_3d),
             zaxis=dict(title="PaO₂ (mmHg)", **axis_3d),
@@ -1910,13 +1950,14 @@ with col_right:
         height=290,
         paper_bgcolor="rgba(0,0,0,0)",
         font=PLOT_FONT,
+        template=PLOT_TEMPLATE,
         showlegend=False,
     )
     fig_3d.update_layout(
         uirevision=str(chat_pid),
         hoverlabel=dict(bgcolor=SURFACE_VAR, bordercolor=RULE, font=dict(color=INK)),
     )
-    st.plotly_chart(fig_3d, use_container_width=True, key="panel_b")
+    st.plotly_chart(fig_3d, theme=None, use_container_width=True, key="panel_b")
 
     st.markdown(
         f'<p class="note">Shows estimated oxygenation across FiO₂ and breathing rates. At FiO₂ <strong>{fio2}%</strong> and RR '
@@ -1959,14 +2000,15 @@ with col_right:
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
         font=PLOT_FONT,
-        xaxis=dict(range=[0, 0.65], gridcolor=GRID, linecolor=RULE),
-        yaxis=dict(gridcolor="rgba(0,0,0,0)", linecolor=RULE),
+        template=PLOT_TEMPLATE,
+        xaxis=dict(range=[0, 0.65], gridcolor=GRID, linecolor=RULE, **PLOT_AXIS_TEXT),
+        yaxis=dict(gridcolor="rgba(0,0,0,0)", linecolor=RULE, **PLOT_AXIS_TEXT),
     )
     fig_bar.update_layout(
         uirevision=str(chat_pid),
         hoverlabel=dict(bgcolor=SURFACE_VAR, bordercolor=RULE, font=dict(color=INK)),
     )
-    st.plotly_chart(fig_bar, use_container_width=True, key="panel_c")
+    st.plotly_chart(fig_bar, theme=None, use_container_width=True, key="panel_c")
 
     top_feature = shap_df.iloc[-1]["Clinical Feature"]
     top_val = shap_df.iloc[-1]["SHAP Value"]
