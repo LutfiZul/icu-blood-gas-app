@@ -469,23 +469,6 @@ st.markdown(
         min-width: 44px;
         min-height: 44px;
     }}
-    .st-key-open_peritonitis_video button {{
-        color: var(--ink);
-        background: var(--glass);
-        border-color: var(--glass-edge);
-        border-radius: 999px;
-    }}
-    .st-key-open_peritonitis_video button:hover {{
-        color: var(--accent);
-        border-color: var(--accent);
-    }}
-    [role="dialog"]:has(.st-key-peritonitis_video_panel) {{
-        color: var(--ink);
-        background: var(--surface);
-    }}
-    [role="dialog"]:has(.st-key-peritonitis_video_panel) :is(h1, h2, h3, header button) {{
-        color: var(--ink);
-    }}
     .nex-technology-lockup {{
         width: min(calc(100% - 104px), 420px);
         margin: 0 auto;
@@ -822,27 +805,6 @@ st.markdown(
 """,
     unsafe_allow_html=True,
 )
-
-@st.dialog("Peritonitis fekal", width="large")
-def peritonitis_video():
-    media = Path(__file__).with_name("media")
-    with st.container(key="peritonitis_video_panel"):
-        st.video(
-            media / "peritonitis-fekal.mp4",
-            subtitles={"Bahasa Melayu": str(media / "peritonitis-fekal.srt")},
-            alt="Animasi pendidikan tentang kebocoran kolon dan keradangan peritoneum",
-        )
-        st.caption(
-            "Ilustrasi pendidikan · Narasi Bahasa Melayu · "
-            "[Rujukan klinikal: MSD Manual](https://www.msdmanuals.com/professional/"
-            "gastrointestinal-disorders/acute-abdomen-and-surgical-gastroenterology/"
-            "acute-perforation-of-the-gastrointestinal-tract)"
-        )
-
-
-if st.button("Video pendidikan: Peritonitis fekal", icon=":material/play_circle:", key="open_peritonitis_video"):
-    peritonitis_video()
-
 
 nex_slot = st.container()
 
