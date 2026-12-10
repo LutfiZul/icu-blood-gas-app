@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 from time import monotonic
+from zipfile import BadZipFile
 import joblib
 import numpy as np
 import pandas as pd
@@ -1079,6 +1080,47 @@ def auto_map_columns(df_columns):
     return mapping, matched
 
 
+def align_measured_abg(frame, patient_id, forecast_hours):
+    columns = {normalize_column(column): column for column in frame.columns}
+    if "hour" not in columns:
+        raise ValueError("Include an Hour column with hours after admission.")
+
+    patient_column = next((columns[name] for name in FIELD_ALIASES["patient_id"] if name in columns), None)
+    if patient_column is not None:
+        ids = frame[patient_column].astype("string").str.strip().str.casefold()
+        frame = frame.loc[ids.eq(str(patient_id).strip().casefold()).fillna(False)]
+        if frame.empty:
+            raise ValueError("No rows match the active patient ID.")
+
+    measured_hours = pd.to_numeric(frame[columns["hour"]], errors="coerce")
+    matched = measured_hours.isin(forecast_hours)
+    matched_hours = measured_hours.loc[matched].astype(int)
+    if matched_hours.duplicated().any():
+        raise ValueError("Provide one row per matching hour for the active patient.")
+
+    aligned = pd.DataFrame(index=pd.Index(forecast_hours, name="Hour"))
+    for label, unitless, mmhg, kpa in (
+        ("PaO₂ (mmHg)", "pao2", "pao2_mmhg", "pao2_kpa"),
+        ("pH", "ph", None, None),
+        ("PaCO₂ (mmHg)", "paco2", "paco2_mmhg", "paco2_kpa"),
+    ):
+        supplied = [name for name in (unitless, mmhg, kpa) if name in columns]
+        if len(supplied) > 1:
+            raise ValueError(f"Use a single column for {label}.")
+        if not supplied:
+            continue
+        name = supplied[0]
+        values = pd.to_numeric(frame.loc[matched, columns[name]], errors="coerce").to_numpy(
+            dtype=float, na_value=np.nan, copy=True
+        )
+        values[~np.isfinite(values) | (values <= 0)] = np.nan
+        aligned[label] = pd.Series(values * (KPA_TO_MMHG if name == kpa else 1), index=matched_hours)
+
+    if aligned.empty or not aligned.notna().to_numpy().any():
+        raise ValueError("No usable measurements match forecast hours 3, 6, 9, …, 24.")
+    return aligned.reset_index()
+
+
 def extract_patient_record(df, mapping, target_pid=None):
     record = {}
     conversion_notes = []
@@ -2093,8 +2135,10 @@ st.dataframe(pd.DataFrame(prediction_columns), hide_index=True, use_container_wi
 
 st.markdown('<div class="section-header">Model accuracy benchmark</div>', unsafe_allow_html=True)
 st.caption(
-    "Enter measured ABG values for the active patient at matching hours after admission. "
-    "Leave missing readings blank. Hour 0 is the baseline and is excluded from scoring."
+    "Upload measured ABG for the active patient to calculate errors automatically, or enter readings below. "
+    "Use one row per hour with Hour and any of PaO2_mmHg, pH, PaCO2_mmHg "
+    "(or PaO2_kPa and PaCO2_kPa). Include patient_id for a multi-patient file. "
+    "Only matching forecast hours 3–24 are scored."
 )
 observation_hours = hours[1:]
 observation_columns = {
@@ -2102,17 +2146,40 @@ observation_columns = {
     for parameter, *_ in forecast_series
 }
 observation_key = sha256(repr(input_context).encode()).hexdigest()
-observations = st.data_editor(
-    pd.DataFrame({
-        "Hour": observation_hours,
-        **{parameter: np.full(len(observation_hours), np.nan) for parameter in observation_columns},
-    }),
-    column_config=observation_columns,
-    disabled=["Hour"],
-    hide_index=True,
-    use_container_width=True,
-    key=f"abg_observations_{observation_key}",
+measured_file = st.file_uploader(
+    "Upload measured ABG (CSV or XLSX)",
+    type=["csv", "xlsx"],
+    key=f"abg_measured_file_{observation_key}",
 )
+observations = pd.DataFrame({
+    "Hour": observation_hours,
+    **{parameter: np.full(len(observation_hours), np.nan) for parameter in observation_columns},
+})
+if measured_file is None:
+    observations = st.data_editor(
+        observations,
+        column_config=observation_columns,
+        disabled=["Hour"],
+        hide_index=True,
+        use_container_width=True,
+        key=f"abg_observations_{observation_key}",
+    )
+else:
+    try:
+        measured_data = BytesIO(measured_file.getvalue())
+        measured_frame = (
+            pd.read_csv(measured_data, dtype=str)
+            if measured_file.name.lower().endswith(".csv")
+            else pd.read_excel(measured_data, dtype=str)
+        )
+        aligned = align_measured_abg(measured_frame, detected_pid, observation_hours)
+        observations = observations.set_index("Hour").combine_first(aligned.set_index("Hour")).reset_index()
+        st.caption("Matched measured ABG readings (pressures shown in mmHg)")
+        st.dataframe(observations, column_config=observation_columns, hide_index=True, use_container_width=True)
+    except ValueError as error:
+        st.warning(f"Could not score the measurements. {error}")
+    except (BadZipFile, OSError, ImportError, SyntaxError):
+        st.warning("Could not read the measurements file. Upload a valid CSV or XLSX.")
 
 metrics_rows = []
 for parameter, predicted, reference_name, reference in forecast_series:
