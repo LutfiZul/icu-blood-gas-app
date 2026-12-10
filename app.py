@@ -1121,6 +1121,38 @@ def align_measured_abg(frame, patient_id, forecast_hours):
     return aligned.reset_index()
 
 
+FP17_POST_COLUMNS = {
+    "post_pao2": "PaO₂ (mmHg)",
+    "post_ph": "pH",
+    "post_paco2": "PaCO₂ (mmHg)",
+}
+
+
+def is_fp17_followup(frame):
+    columns = {normalize_column(column) for column in frame.columns}
+    return {"patient_id", "time", *FP17_POST_COLUMNS}.issubset(columns)
+
+
+def read_fp17_followup(frame, patient_id, last_hour):
+    columns = {normalize_column(column): column for column in frame.columns}
+    ids = frame[columns["patient_id"]].astype("string").str.strip().str.casefold()
+    patient = frame.loc[ids.eq(str(patient_id).strip().casefold()).fillna(False)]
+    if patient.empty:
+        raise ValueError("No FP17 rows match the active patient ID.")
+    minutes = pd.to_numeric(patient[columns["time"]], errors="coerce")
+    eligible = minutes.gt(0) & minutes.le(last_hour * 60)
+    observations = pd.DataFrame({"Hour": minutes.loc[eligible].astype(float) / 60})
+    if observations["Hour"].duplicated().any():
+        raise ValueError("FP17 contains duplicate follow-up times for this patient.")
+    for source, parameter in FP17_POST_COLUMNS.items():
+        values = pd.to_numeric(patient.loc[eligible, columns[source]], errors="coerce").astype(float)
+        values = values.where(np.isfinite(values) & values.gt(0))
+        observations[parameter] = values if source == "post_ph" else values * KPA_TO_MMHG
+    if not observations[list(FP17_POST_COLUMNS.values())].notna().to_numpy().any():
+        raise ValueError("No usable FP17 follow-up measurements within 24 hours.")
+    return observations.sort_values("Hour").reset_index(drop=True)
+
+
 def extract_patient_record(df, mapping, target_pid=None):
     record = {}
     conversion_notes = []
@@ -1411,6 +1443,7 @@ patient_record = {}
 derived_metrics = {}
 st.session_state.conversion_notes = []
 record_source = None
+fp17_frame = None
 
 if uploaded_file is not None:
     try:
@@ -1473,6 +1506,8 @@ if uploaded_file is not None:
             target_pid = chosen_csv_pid
 
         patient_record, conv_notes = extract_patient_record(df_up, mapping, target_pid=target_pid)
+        if is_fp17_followup(df_up):
+            fp17_frame = df_up
         st.session_state.conversion_notes = conv_notes
         derived_metrics = compute_derived_abg(patient_record)
 
@@ -2135,7 +2170,8 @@ st.dataframe(pd.DataFrame(prediction_columns), hide_index=True, use_container_wi
 
 st.markdown('<div class="section-header">Model accuracy benchmark</div>', unsafe_allow_html=True)
 st.caption(
-    "Upload measured ABG for the active patient to calculate errors automatically, or enter readings below. "
+    "The FP17 patient file automatically supplies follow-up measurements for the selected patient. "
+    "You can also upload hourly ABG measurements or enter them below. "
     "Use one row per hour with Hour and any of PaO2_mmHg, pH, PaCO2_mmHg "
     "(or PaO2_kPa and PaCO2_kPa). Include patient_id for a multi-patient file. "
     "Only matching forecast hours 3–24 are scored."
@@ -2155,7 +2191,7 @@ observations = pd.DataFrame({
     "Hour": observation_hours,
     **{parameter: np.full(len(observation_hours), np.nan) for parameter in observation_columns},
 })
-if measured_file is None:
+if measured_file is None and fp17_frame is None:
     observations = st.data_editor(
         observations,
         column_config=observation_columns,
@@ -2166,16 +2202,28 @@ if measured_file is None:
     )
 else:
     try:
-        measured_data = BytesIO(measured_file.getvalue())
-        measured_frame = (
-            pd.read_csv(measured_data, dtype=str)
-            if measured_file.name.lower().endswith(".csv")
-            else pd.read_excel(measured_data, dtype=str)
-        )
-        aligned = align_measured_abg(measured_frame, detected_pid, observation_hours)
-        observations = observations.set_index("Hour").combine_first(aligned.set_index("Hour")).reset_index()
-        st.caption("Matched measured ABG readings (pressures shown in mmHg)")
-        st.dataframe(observations, column_config=observation_columns, hide_index=True, use_container_width=True)
+        measured_frame = fp17_frame
+        if measured_file is not None:
+            measured_data = BytesIO(measured_file.getvalue())
+            measured_frame = (
+                pd.read_csv(measured_data, dtype=str)
+                if measured_file.name.lower().endswith(".csv")
+                else pd.read_excel(measured_data, dtype=str)
+            )
+        if is_fp17_followup(measured_frame):
+            observations = read_fp17_followup(measured_frame, detected_pid, hours[-1])
+            st.caption(
+                "FP17 follow-up: predictions are linearly interpolated at the recorded minute. "
+                "Pressures use mmHg. Each metric is based on the matched readings shown below."
+            )
+            displayed_observations = observations.rename(columns={"Hour": "Minutes after baseline"}).copy()
+            displayed_observations["Minutes after baseline"] *= 60
+        else:
+            aligned = align_measured_abg(measured_frame, detected_pid, observation_hours)
+            observations = observations.set_index("Hour").combine_first(aligned.set_index("Hour")).reset_index()
+            st.caption("Matched measured ABG readings (pressures shown in mmHg)")
+            displayed_observations = observations
+        st.dataframe(displayed_observations, column_config=observation_columns, hide_index=True, use_container_width=True)
     except ValueError as error:
         st.warning(f"Could not score the measurements. {error}")
     except (BadZipFile, OSError, ImportError, SyntaxError):
@@ -2186,7 +2234,8 @@ for parameter, predicted, reference_name, reference in forecast_series:
     measured = observations[parameter].to_numpy(dtype=float)
     matched = np.isfinite(measured)
     for model_name, trajectory in ((forecast_model, predicted), (reference_name, reference)):
-        errors = np.asarray(trajectory[1:])[matched] - measured[matched]
+        estimates = np.interp(observations.loc[matched, "Hour"], hours, trajectory)
+        errors = estimates - measured[matched]
         metrics_rows.append({
             "Parameter": parameter,
             "Model": model_name,
