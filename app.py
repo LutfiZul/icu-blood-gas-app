@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 from time import monotonic
+from types import SimpleNamespace
 from zipfile import BadZipFile
 import joblib
 import numpy as np
@@ -26,6 +27,11 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="auto",
 )
+
+local_patient_csv = os.environ.get("CDSS_LOCAL_PATIENT_CSV")
+if local_patient_csv and st.get_option("server.address") not in {"127.0.0.1", "::1"}:
+    st.error("Local patient mode requires a loopback-only Streamlit server.")
+    st.stop()
 
 if "dark_mode" not in st.session_state:
     st.session_state.dark_mode = True
@@ -885,6 +891,8 @@ except Exception:
 # ------------------------------------------------------------------
 @st.cache_resource(show_spinner=False)
 def get_bq_client():
+    if local_patient_csv:
+        return None, "Cloud registry disabled in local patient mode"
     try:
         from google.cloud import bigquery
         from google.oauth2 import service_account
@@ -918,6 +926,7 @@ def get_bq_table():
 bq_client, bq_err_msg = get_bq_client()
 BQ_TABLE = get_bq_table()
 CLOUD_ENABLED = (bq_client is not None) and (BQ_TABLE is not None)
+VISIBLE_REGISTRY_PATIENT = "NOT REGEXP_CONTAINS(UPPER(TRIM(patient_id)), r'^SYN[-_ ]*LONG')"
 
 
 def push_to_bigquery(record_dict):
@@ -944,7 +953,7 @@ def search_patients(query="", limit=50):
                    MAX(upload_timestamp) as last_seen,
                    MAX(age) as age, MAX(gender) as gender
             FROM `{BQ_TABLE}`
-            WHERE LOWER(patient_id) LIKE @q
+            WHERE LOWER(patient_id) LIKE @q AND {VISIBLE_REGISTRY_PATIENT}
             GROUP BY patient_id
             ORDER BY last_seen DESC
             LIMIT {int(limit)}
@@ -967,7 +976,7 @@ def get_patient_latest(patient_id):
         pid_clean = patient_id.strip().lower()
         sql = f"""
             SELECT * FROM `{BQ_TABLE}`
-            WHERE LOWER(patient_id) = @pid
+            WHERE LOWER(patient_id) = @pid AND {VISIBLE_REGISTRY_PATIENT}
             ORDER BY upload_timestamp DESC LIMIT 1
         """
         job_config = bigquery.QueryJobConfig(
@@ -993,7 +1002,7 @@ def get_patient_history(patient_id):
             SELECT upload_timestamp, ph_0, pao2_0, paco2_0, hco3_0,
                    hr, spo2, rr, fio2_0, source_filename
             FROM `{BQ_TABLE}`
-            WHERE LOWER(patient_id) = @pid
+            WHERE LOWER(patient_id) = @pid AND {VISIBLE_REGISTRY_PATIENT}
             ORDER BY upload_timestamp DESC
         """
         job_config = bigquery.QueryJobConfig(
@@ -1417,6 +1426,18 @@ uploaded_file = st.sidebar.file_uploader(
     key="upload_widget",
     on_change=select_uploaded_record,
 )
+if uploaded_file is None and local_patient_csv:
+    local_path = Path(local_patient_csv)
+    try:
+        file_version = local_path.stat().st_mtime_ns
+        uploaded_file = SimpleNamespace(
+            name=local_path.name,
+            file_id=f"local:{file_version}",
+            getvalue=local_path.read_bytes,
+        )
+        st.sidebar.caption("Local patient file loaded automatically.")
+    except OSError:
+        st.sidebar.warning("The configured local patient file could not be opened.")
 if st.session_state.active_patient and st.session_state.get("prefer_registry_record"):
     uploaded_file = None
 if uploaded_file is None:
@@ -2392,7 +2413,7 @@ def get_gemini_api_key():
     )
 
 
-GEMINI_KEY = get_gemini_api_key()
+GEMINI_KEY = None if local_patient_csv else get_gemini_api_key()
 GEMINI_MODEL = gemini_setting(("GEMINI_MODEL",), ("model",)).removeprefix("models/")
 
 
