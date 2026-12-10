@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from hashlib import sha256
 from html import escape
 from io import BytesIO
 import json
@@ -1648,7 +1649,7 @@ def run_bilstm_forecast(ph_val, pao2_val, paco2_val, spo2_val, rr_val, fio2_val,
                 pao2_t.append(round(pao2_val + (pao2_end - pao2_val) * frac + (np.sin(h / 3) * 1.2 if h > 0 else 0.0), 2))
                 ph_t.append(round(ph_val + (ph_end - ph_val) * frac - (np.cos(h / 4) * 0.005 if h > 0 else 0.0), 2))
                 paco2_t.append(round(paco2_val + (paco2_end - paco2_val) * frac + (np.sin(h / 4) * 0.8 if h > 0 else 0.0), 2))
-            return hours_seq, pao2_t, ph_t, paco2_t
+            return hours_seq, pao2_t, ph_t, paco2_t, "BiLSTM-Attention"
         except Exception:
             pass
 
@@ -1657,7 +1658,8 @@ def run_bilstm_forecast(ph_val, pao2_val, paco2_val, spo2_val, rr_val, fio2_val,
         pao2_t.append(round(pao2_val + (fio2_dec * 40 * (h / 12)) - (rr_val * 0.4 * (h / 12)) + np.sin(h / 3) * 2, 2))
         ph_t.append(round(ph_val - ((rr_val - 18) * 0.002 * (h / 12)) - np.cos(h / 4) * 0.01, 2))
         paco2_t.append(round(paco2_val - ((rr_val - 18) * 0.8 * (h / 12)) + np.sin(h / 4) * 1.5, 2))
-    return hours_seq, pao2_t, ph_t, paco2_t
+    ph_t[0] = round(ph_val, 2)
+    return hours_seq, pao2_t, ph_t, paco2_t, "Physiological fallback"
 
 
 forecast_inputs = (
@@ -1675,9 +1677,14 @@ forecast_cache = st.session_state.get("forecast_cache")
 if forecast_cache is None or forecast_cache[0] != forecast_key:
     forecast_cache = (forecast_key, run_bilstm_forecast(*forecast_inputs))
     st.session_state.forecast_cache = forecast_cache
-hours, pao2_trajectory, ph_trajectory, paco2_trajectory = forecast_cache[1]
+hours, pao2_trajectory, ph_trajectory, paco2_trajectory, forecast_model = forecast_cache[1]
 
 sopavent_trajectory = run_sopavent_simulation(hours, pao2_0, fio2, paco2_0, rr)
+forecast_series = [
+    ("PaO₂ (mmHg)", pao2_trajectory, "SOPAVent", sopavent_trajectory),
+    ("pH", ph_trajectory, "SOPAVent reference (baseline held)", [ph_0] * len(hours)),
+    ("PaCO₂ (mmHg)", paco2_trajectory, "SOPAVent reference (baseline held)", [paco2_0] * len(hours)),
+]
 
 critical_sampling_hours = [
     hours[i]
@@ -1867,7 +1874,7 @@ with st.container(key="forecast_charts"):
     col_a, col_right = st.columns([1.5, 1], gap="large")
 
 with col_a:
-    st.markdown('<div class="panel-title">A. BiLSTM trajectory against SOPAVent</div>', unsafe_allow_html=True)
+    st.markdown('<div class="panel-title">A. ABG forecasts and SOPAVent references</div>', unsafe_allow_html=True)
 
     fig_line = make_subplots(
         rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.08, row_heights=[0.44, 0.28, 0.28]
@@ -1888,26 +1895,22 @@ with col_a:
         annotation_font=dict(size=10, color=C_CRIT),
     )
 
-    fig_line.add_trace(
-        go.Scatter(x=hours, y=pao2_trajectory, mode="lines+markers", name="BiLSTM",
-                   line=dict(color=C_PAO2, width=2.5), marker=dict(size=7, color=C_PAO2)),
-        row=1, col=1,
-    )
-    fig_line.add_trace(
-        go.Scatter(x=hours, y=sopavent_trajectory, mode="lines", name="SOPAVent",
-                   line=dict(color=C_SIM, width=2, dash="dash")),
-        row=1, col=1,
-    )
-    fig_line.add_trace(
-        go.Scatter(x=hours, y=ph_trajectory, mode="lines+markers", name="pH",
-                   line=dict(color=C_PH, width=2), marker=dict(size=6, color=C_PH), showlegend=False),
-        row=2, col=1,
-    )
-    fig_line.add_trace(
-        go.Scatter(x=hours, y=paco2_trajectory, mode="lines+markers", name="PaCO₂",
-                   line=dict(color=C_PACO2, width=2), marker=dict(size=6, color=C_PACO2), showlegend=False),
-        row=3, col=1,
-    )
+    for row, ((parameter, predicted, reference_name, reference), color) in enumerate(
+        zip(forecast_series, (C_PAO2, C_PH, C_PACO2)), start=1
+    ):
+        fig_line.add_trace(
+            go.Scatter(x=hours, y=predicted, mode="lines+markers", name=forecast_model,
+                       line=dict(color=color, width=2.5), marker=dict(size=6),
+                       legendgroup="forecast", showlegend=row == 1),
+            row=row, col=1,
+        )
+        fig_line.add_trace(
+            go.Scatter(x=hours, y=reference, mode="lines", name=reference_name,
+                       line=dict(color=C_SIM, width=2, dash="dash"),
+                       legendgroup=reference_name, showlegend=row <= 2),
+            row=row, col=1,
+        )
+        fig_line.update_yaxes(title_text=parameter, row=row, col=1)
 
     if critical_sampling_hours:
         crit_pao2 = [pao2_trajectory[hours.index(h)] for h in critical_sampling_hours]
@@ -1923,9 +1926,6 @@ with col_a:
     fig_line.update_xaxes(gridcolor=GRID, linecolor=RULE, tickmode="linear", tick0=0, dtick=3, **PLOT_AXIS_TEXT)
     fig_line.update_yaxes(gridcolor=GRID, linecolor=RULE, **PLOT_AXIS_TEXT)
     fig_line.update_xaxes(title_text="Hours after admission", row=3, col=1)
-    fig_line.update_yaxes(title_text="PaO₂ (mmHg)", row=1, col=1)
-    fig_line.update_yaxes(title_text="pH", row=2, col=1)
-    fig_line.update_yaxes(title_text="PaCO₂ (mmHg)", row=3, col=1)
     fig_line.update_layout(
         height=580,
         margin=dict(l=10, r=10, t=30, b=10),
@@ -1948,9 +1948,10 @@ with col_a:
         else f"alert at hour {', '.join(map(str, critical_sampling_hours))}"
     )
     st.markdown(
-        f'<p class="note">Forecast is <strong>{status_text_a}</strong>. PaO₂ at 24 h: BiLSTM '
+        f'<p class="note">Forecast is <strong>{status_text_a}</strong>. PaO₂ at 24 h: {forecast_model} '
         f'<strong>{pao2_trajectory[-1]} mmHg</strong>, SOPAVent <strong>{sopavent_trajectory[-1]} mmHg</strong>. '
-        'Green bands mark the normal range.</p>',
+        'The SOPAVent simulation generates PaO₂. The dashed pH and PaCO₂ lines hold the hour-0 '
+        'values constant as comparison baselines. Green bands mark the normal range.</p>',
         unsafe_allow_html=True,
     )
 
@@ -2083,30 +2084,64 @@ with col_right:
 # ------------------------------------------------------------------
 # 14. MODEL BENCHMARKING
 # ------------------------------------------------------------------
+st.markdown('<div class="section-header">Predicted ABG by hour</div>', unsafe_allow_html=True)
+prediction_columns = {"Hour": hours}
+for parameter, predicted, reference_name, reference in forecast_series:
+    prediction_columns[f"{parameter} · {forecast_model}"] = predicted
+    prediction_columns[f"{parameter} · {reference_name}"] = reference
+st.dataframe(pd.DataFrame(prediction_columns), hide_index=True, use_container_width=True)
+
 st.markdown('<div class="section-header">Model accuracy benchmark</div>', unsafe_allow_html=True)
-metrics_data = {
-    "Algorithm": [
-        "BiLSTM-Attention (proposed)",
-        "SOPAVent (physiological simulation)",
-        "ANFIS (fuzzy)",
-        "XGBoost (ensemble)",
-    ],
-    "Forecast type": [
-        "24 h continuous",
-        "Steady-state shunt model",
-        "Fuzzy mapping",
-        "Static snapshot",
-    ],
-    "RMSE": [0.2612, 0.3120, 0.2840, 0.4210],
-    "MAE": [0.2239, 0.2750, 0.2420, 0.3580],
-    "Draw reduction": [
-        "Up to 75%",
-        "Theoretical only",
-        "60%",
-        "Baseline (every 3 h)",
-    ],
+st.caption(
+    "Enter measured ABG values for the active patient at matching hours after admission. "
+    "Leave missing readings blank. Hour 0 is the baseline and is excluded from scoring."
+)
+observation_hours = hours[1:]
+observation_columns = {
+    parameter: st.column_config.NumberColumn(parameter, min_value=0.0, format="%.2f")
+    for parameter, *_ in forecast_series
 }
-st.table(pd.DataFrame(metrics_data).set_index("Algorithm"))
+observation_key = sha256(repr(input_context).encode()).hexdigest()
+observations = st.data_editor(
+    pd.DataFrame({
+        "Hour": observation_hours,
+        **{parameter: np.full(len(observation_hours), np.nan) for parameter in observation_columns},
+    }),
+    column_config=observation_columns,
+    disabled=["Hour"],
+    hide_index=True,
+    use_container_width=True,
+    key=f"abg_observations_{observation_key}",
+)
+
+metrics_rows = []
+for parameter, predicted, reference_name, reference in forecast_series:
+    measured = observations[parameter].to_numpy(dtype=float)
+    matched = np.isfinite(measured)
+    for model_name, trajectory in ((forecast_model, predicted), (reference_name, reference)):
+        errors = np.asarray(trajectory[1:])[matched] - measured[matched]
+        metrics_rows.append({
+            "Parameter": parameter,
+            "Model": model_name,
+            "Matched readings": len(errors),
+            "RMSE": np.sqrt(np.mean(errors ** 2)) if errors.size else None,
+            "MAE": np.mean(np.abs(errors)) if errors.size else None,
+            "Mean error": np.mean(errors) if errors.size else None,
+        })
+
+st.dataframe(
+    pd.DataFrame(metrics_rows),
+    column_config={
+        metric: st.column_config.NumberColumn(metric, format="%.4f")
+        for metric in ("RMSE", "MAE", "Mean error")
+    },
+    hide_index=True,
+    use_container_width=True,
+)
+st.caption(
+    "Mean error is forecast minus measured. Metrics use the units shown for each parameter. "
+    "ANFIS and XGBoost benchmarks require paired 24-hour forecasts and measurements for those models."
+)
 
 # ------------------------------------------------------------------
 # 15. PATIENT HISTORY
