@@ -1,0 +1,24 @@
+{
+  "features": [
+    "bilstm",
+    "baseline",
+    "hour"
+  ],
+  "coefficients": [
+    0.13154698269160525,
+    0.18737146573460361,
+    -0.26866724768839784
+  ],
+  "intercept": 72.0556844223818,
+  "hour_range": [
+    0.9,
+    19.916666666666668
+  ],
+  "model_files": {
+    "bilstm_attention_cdss.pt": "52cdf089088b0c7dbd0a2f5946da5b6c011cc0289d1416347e3d7406e062a0d9",
+    "scaler_features.pkl": "f758db1dba6935a99edd39753a76a73b5e00a4f8dd27afad17cbe06b95a7711d",
+    "scaler_target.pkl": "aefbe05ad52ddea1b64a2362d97ddc1a3944e0162640cd5242cd6f079ee38071"
+  },
+  "development_patients": 350,
+  "held_out_patients": 150
+}

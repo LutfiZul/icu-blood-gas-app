@@ -1760,7 +1760,38 @@ def run_bilstm_forecast(ph_val, pao2_val, paco2_val, spo2_val, rr_val, fio2_val,
     return hours_seq, pao2_t, ph_t, paco2_t, "Physiological fallback"
 
 
-def evaluate_abg_cohort(frame):
+CALIBRATED_PAO2_LABEL = "BiLSTM calibrated PaO₂ (experimental)"
+
+
+@st.cache_data(show_spinner=False)
+def load_pao2_calibration():
+    model_dir = Path(__file__).resolve().parent / "models"
+    try:
+        with (model_dir / "pao2_calibration.json").open(encoding="utf-8") as file:
+            artifact = json.load(file)
+        for name in ("bilstm_attention_cdss.pt", "scaler_features.pkl", "scaler_target.pkl"):
+            if sha256((model_dir / name).read_bytes()).hexdigest() != artifact["model_files"][name]:
+                return None
+        coefficients = np.asarray(artifact["coefficients"], dtype=float)
+        intercept = float(artifact["intercept"])
+        start, end = artifact["hour_range"]
+        if (
+            artifact["features"] == ["bilstm", "baseline", "hour"] and coefficients.shape == (3,)
+            and np.isfinite(coefficients).all() and np.isfinite(intercept) and 0 < start < end <= 24
+        ):
+            return intercept, coefficients, start, end
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def calibrate_pao2(followup_hours, predicted, baseline, calibration):
+    intercept, (prediction_weight, baseline_weight, hour_weight), first_hour, last_hour = calibration
+    hours = np.asarray(followup_hours, dtype=float)
+    estimated = intercept + prediction_weight * predicted + baseline_weight * baseline + hour_weight * hours
+    return np.where((hours >= first_hour) & (hours <= last_hour), estimated, np.nan)
+
+
+def evaluate_abg_cohort(frame, calibration=None):
     mapping, _ = auto_map_columns(frame.columns)
     fields = ("ph_0", "pao2_0", "paco2_0", "spo2", "rr", "fio2_0")
     if not set(fields).issubset(mapping):
@@ -1810,6 +1841,14 @@ def evaluate_abg_cohort(frame):
                 rows.extend(
                     (parameter, forecast_name, measured, estimate)
                     for measured, estimate in zip(values[valid], estimates[valid])
+                )
+            if calibration is not None and parameter == "PaO₂ (mmHg)" and model == "BiLSTM-Attention":
+                original = np.interp(actual["Hour"], checkpoints, predicted)
+                calibrated = calibrate_pao2(actual["Hour"], original, pao2, calibration)
+                valid = np.isfinite(values) & np.isfinite(calibrated)
+                rows.extend(
+                    (parameter, CALIBRATED_PAO2_LABEL, measured, estimate)
+                    for measured, estimate in zip(values[valid], calibrated[valid])
                 )
     return pd.DataFrame(rows, columns=["Parameter", "Model", "Measured", "Forecast"]), skipped, patients.ngroups
 
@@ -2237,6 +2276,17 @@ with col_right:
 # 14. MODEL BENCHMARKING
 # ------------------------------------------------------------------
 st.markdown('<div class="section-header">Predicted ABG by hour</div>', unsafe_allow_html=True)
+available_calibration = load_pao2_calibration() if MODEL_LOADED else None
+active_calibration = None
+if available_calibration is not None and st.checkbox("Show experimental PaO₂ calibration", value=True):
+    active_calibration = available_calibration
+    first_minute, last_minute = (hour * 60 for hour in active_calibration[-2:])
+    st.caption(
+        "Calibrated PaO₂ is shown at measured follow-up times within the development range "
+        f"({first_minute:,.0f}–{last_minute:,.0f} minutes). "
+        "Cohort scores may include calibration patients and do not establish "
+        "independent performance. The standard 24-hour forecast and alerts use the original model."
+    )
 prediction_table = st.empty()
 prediction_columns = {"Hour": hours, "Row type": ["Forecast"] * len(hours)}
 for parameter, predicted, reference_name, reference in forecast_series:
@@ -2306,6 +2356,13 @@ else:
 
 observed_rows = observations.dropna(subset=list(observation_columns), how="all")
 prediction_frame = pd.DataFrame(prediction_columns)
+calibrated_column = f"PaO₂ (mmHg) · {CALIBRATED_PAO2_LABEL}"
+if active_calibration is not None and forecast_model == "BiLSTM-Attention":
+    predictions_at_observations = np.interp(observations["Hour"], hours, pao2_trajectory)
+    observations[calibrated_column] = calibrate_pao2(
+        observations["Hour"], predictions_at_observations, pao2_0, active_calibration
+    )
+    observed_rows = observations.loc[observed_rows.index]
 if not observed_rows.empty:
     measured_rows = observed_rows.rename(
         columns={parameter: f"{parameter} · Measured" for parameter in observation_columns}
@@ -2318,7 +2375,10 @@ if not observed_rows.empty:
         "Hour", kind="stable"
     )
     measured_columns = [f"{parameter} · Measured" for parameter in observation_columns]
-    prediction_frame = prediction_frame[["Hour", "Row type", *measured_columns, *list(prediction_columns)[2:]]]
+    calibration_columns = [calibrated_column] if calibrated_column in measured_rows else []
+    prediction_frame = prediction_frame[
+        ["Hour", "Row type", *measured_columns, *list(prediction_columns)[2:], *calibration_columns]
+    ]
 prediction_table.dataframe(
     prediction_frame,
     column_config={"Hour": st.column_config.NumberColumn("Hour", format="%.4f")},
@@ -2329,10 +2389,15 @@ prediction_table.dataframe(
 metrics_rows = []
 for parameter, predicted, reference_name, reference in forecast_series:
     measured = observations[parameter].to_numpy(dtype=float)
-    matched = np.isfinite(measured)
-    for model_name, trajectory in ((forecast_model, predicted), (reference_name, reference)):
-        estimates = np.interp(observations.loc[matched, "Hour"], hours, trajectory)
-        errors = estimates - measured[matched]
+    estimates_by_model = {
+        forecast_model: np.interp(observations["Hour"], hours, predicted),
+        reference_name: np.interp(observations["Hour"], hours, reference),
+    }
+    if parameter == "PaO₂ (mmHg)" and calibrated_column in observations:
+        estimates_by_model[CALIBRATED_PAO2_LABEL] = observations[calibrated_column].to_numpy(dtype=float)
+    for model_name, estimates in estimates_by_model.items():
+        matched = np.isfinite(measured) & np.isfinite(estimates)
+        errors = estimates[matched] - measured[matched]
         metrics_rows.append({
             "Parameter": parameter,
             "Model": model_name,
@@ -2364,11 +2429,13 @@ else:
         "Compares each forecast with the measured follow-up at the recorded time. "
         "Cohort results describe this file. Independent validation requires a separate test cohort."
     )
-    cohort_source = record_source[1]
+    cohort_source = (record_source[1], active_calibration is not None)
     if st.button("Evaluate uploaded cohort"):
         with st.spinner("Comparing cohort measurements and forecasts..."):
             try:
-                st.session_state.abg_cohort_evaluation = (cohort_source, *evaluate_abg_cohort(fp17_frame))
+                st.session_state.abg_cohort_evaluation = (
+                    cohort_source, *evaluate_abg_cohort(fp17_frame, active_calibration)
+                )
             except ValueError as error:
                 st.warning(str(error))
 
