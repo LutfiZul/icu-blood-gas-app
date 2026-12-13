@@ -2183,11 +2183,11 @@ with col_right:
 # 14. MODEL BENCHMARKING
 # ------------------------------------------------------------------
 st.markdown('<div class="section-header">Predicted ABG by hour</div>', unsafe_allow_html=True)
-prediction_columns = {"Hour": hours}
+prediction_table = st.empty()
+prediction_columns = {"Hour": hours, "Row type": ["Forecast"] * len(hours)}
 for parameter, predicted, reference_name, reference in forecast_series:
     prediction_columns[f"{parameter} · {forecast_model}"] = predicted
     prediction_columns[f"{parameter} · {reference_name}"] = reference
-st.dataframe(pd.DataFrame(prediction_columns), hide_index=True, use_container_width=True)
 
 st.markdown('<div class="section-header">Model accuracy benchmark</div>', unsafe_allow_html=True)
 st.caption(
@@ -2249,6 +2249,28 @@ else:
         st.warning(f"Could not score the measurements. {error}")
     except (BadZipFile, OSError, ImportError, SyntaxError):
         st.warning("Could not read the measurements file. Upload a valid CSV or XLSX.")
+
+observed_rows = observations.dropna(subset=list(observation_columns), how="all")
+prediction_frame = pd.DataFrame(prediction_columns)
+if not observed_rows.empty:
+    measured_rows = observed_rows.rename(
+        columns={parameter: f"{parameter} · Measured" for parameter in observation_columns}
+    )
+    measured_rows.insert(1, "Row type", "Measured")
+    for parameter, predicted, reference_name, reference in forecast_series:
+        measured_rows[f"{parameter} · {forecast_model}"] = np.interp(measured_rows["Hour"], hours, predicted)
+        measured_rows[f"{parameter} · {reference_name}"] = np.interp(measured_rows["Hour"], hours, reference)
+    prediction_frame = pd.concat([prediction_frame, measured_rows], ignore_index=True).sort_values(
+        "Hour", kind="stable"
+    )
+    measured_columns = [f"{parameter} · Measured" for parameter in observation_columns]
+    prediction_frame = prediction_frame[["Hour", "Row type", *measured_columns, *list(prediction_columns)[2:]]]
+prediction_table.dataframe(
+    prediction_frame,
+    column_config={"Hour": st.column_config.NumberColumn("Hour", format="%.4f")},
+    hide_index=True,
+    use_container_width=True,
+)
 
 metrics_rows = []
 for parameter, predicted, reference_name, reference in forecast_series:
