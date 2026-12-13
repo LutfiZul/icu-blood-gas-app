@@ -1760,6 +1760,60 @@ def run_bilstm_forecast(ph_val, pao2_val, paco2_val, spo2_val, rr_val, fio2_val,
     return hours_seq, pao2_t, ph_t, paco2_t, "Physiological fallback"
 
 
+def evaluate_abg_cohort(frame):
+    mapping, _ = auto_map_columns(frame.columns)
+    fields = ("ph_0", "pao2_0", "paco2_0", "spo2", "rr", "fio2_0")
+    if not set(fields).issubset(mapping):
+        raise ValueError("Cohort evaluation requires baseline pH, PaO₂, PaCO₂, SpO₂, RR and FiO₂.")
+
+    rows = []
+    skipped = 0
+    patients = frame.groupby(mapping["patient_id"], sort=False)
+    for patient_id, patient in patients:
+        baseline = patient
+        columns = {normalize_column(column): column for column in patient.columns}
+        if "hour" in columns:
+            baseline = patient.loc[pd.to_numeric(patient[columns["hour"]], errors="coerce").eq(0)]
+        if len(baseline) != 1:
+            skipped += 1
+            continue
+        record, _ = extract_patient_record(baseline, mapping)
+        ph, pao2, paco2, spo2, rr, fio2 = (record[key] for key in fields)
+        if not np.isfinite(np.asarray([ph, pao2, paco2, spo2, rr, fio2], dtype=float)).all():
+            skipped += 1
+            continue
+        if not (6.5 <= ph <= 7.8 and 1 <= pao2 <= 400 and 1 <= paco2 <= 150 and fio2 > 0):
+            skipped += 1
+            continue
+        spo2 = int(np.clip(round(spo2), 70, 100))
+        rr = int(np.clip(round(rr), 8, 40))
+        fio2 = int(np.clip(int(fio2 * 100 if fio2 <= 1 else fio2), 21, 100))
+        try:
+            actual = read_fp17_followup(patient, patient_id, 24)
+        except ValueError:
+            skipped += 1
+            continue
+
+        checkpoints, predicted_o2, predicted_ph, predicted_co2, model = run_bilstm_forecast(
+            ph, pao2, paco2, spo2, rr, fio2, record.get("age"), record.get("body_temp_c")
+        )
+        sopavent = run_sopavent_simulation(checkpoints, pao2, fio2, paco2, rr)
+        for parameter, predicted, reference_name, reference in (
+            ("PaO₂ (mmHg)", predicted_o2, "Simplified SOPAVent", sopavent),
+            ("pH", predicted_ph, "Hour-0 baseline", [ph] * len(checkpoints)),
+            ("PaCO₂ (mmHg)", predicted_co2, "Hour-0 baseline", [paco2] * len(checkpoints)),
+        ):
+            values = actual[parameter].to_numpy(dtype=float)
+            for forecast_name, trajectory in ((model, predicted), (reference_name, reference)):
+                estimates = np.interp(actual["Hour"], checkpoints, trajectory)
+                valid = np.isfinite(values) & np.isfinite(estimates)
+                rows.extend(
+                    (parameter, forecast_name, measured, estimate)
+                    for measured, estimate in zip(values[valid], estimates[valid])
+                )
+    return pd.DataFrame(rows, columns=["Parameter", "Model", "Measured", "Forecast"]), skipped, patients.ngroups
+
+
 forecast_inputs = (
     ph_0,
     pao2_0,
@@ -2301,6 +2355,83 @@ st.caption(
     "Mean error is forecast minus measured. Metrics use the units shown for each parameter. "
     "ANFIS and XGBoost benchmarks require paired 24-hour forecasts and measurements for those models."
 )
+
+st.markdown('<div class="section-header">Cohort model evaluation</div>', unsafe_allow_html=True)
+if fp17_frame is None:
+    st.caption("Load a cohort CSV through Upload record to compare measured follow-ups with model forecasts.")
+else:
+    st.caption(
+        "Compares each forecast with the measured follow-up at the recorded time. "
+        "Cohort results describe this file. Independent validation requires a separate test cohort."
+    )
+    cohort_source = record_source[1]
+    if st.button("Evaluate uploaded cohort"):
+        with st.spinner("Comparing cohort measurements and forecasts..."):
+            try:
+                st.session_state.abg_cohort_evaluation = (cohort_source, *evaluate_abg_cohort(fp17_frame))
+            except ValueError as error:
+                st.warning(str(error))
+
+    evaluation = st.session_state.get("abg_cohort_evaluation")
+    if evaluation is not None and evaluation[0] == cohort_source:
+        _, cohort, skipped, total = evaluation
+        if cohort.empty:
+            st.warning("No usable paired measurements were found in this cohort.")
+        else:
+            st.caption(f"Patients included: {total - skipped:,} of {total:,}. Scores use matched pairs per series.")
+            st.markdown("**Accuracy within tolerance**")
+            st.caption(
+                "A forecast counts as within tolerance when its absolute error is at or below the chosen limit. "
+                "The defaults are illustrative evaluation settings."
+            )
+            tolerance_columns = st.columns(3)
+            tolerances = {
+                parameter: column.number_input(parameter, min_value=0.0, value=default, step=step,
+                                               key=f"cohort_tolerance_{parameter}")
+                for column, (parameter, default, step) in zip(tolerance_columns, (
+                    ("PaO₂ (mmHg)", 10.0, 1.0), ("pH", 0.05, 0.01), ("PaCO₂ (mmHg)", 5.0, 1.0)
+                ))
+            }
+            cohort_metrics = []
+            for (parameter, model), pairs in cohort.groupby(["Parameter", "Model"], sort=False):
+                errors = pairs["Forecast"] - pairs["Measured"]
+                tolerance = tolerances[parameter]
+                cohort_metrics.append({
+                    "Parameter": parameter,
+                    "Model": model,
+                    "Matched pairs": len(errors),
+                    "RMSE": np.sqrt(np.mean(errors ** 2)),
+                    "MAE": errors.abs().mean(),
+                    "ME": errors.mean(),
+                    "Tolerance": tolerance,
+                    "Within tolerance (%)": 100 * errors.abs().le(tolerance).mean(),
+                })
+            st.dataframe(
+                pd.DataFrame(cohort_metrics), hide_index=True, use_container_width=True,
+                column_config={
+                    **{label: st.column_config.NumberColumn(label, format="%.4f") for label in ("RMSE", "MAE", "ME")},
+                    "Within tolerance (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                },
+            )
+            st.caption("ME is mean signed error (forecast minus measured).")
+            st.markdown("**Distribution of measured and forecast values**")
+            for parameter, tab in zip(tolerances, st.tabs(list(tolerances))):
+                with tab:
+                    parameter_pairs = cohort.loc[cohort["Parameter"].eq(parameter)]
+                    if parameter_pairs.empty:
+                        st.info("This parameter has no matched pairs.")
+                        continue
+                    series = list(parameter_pairs.groupby("Model", sort=False))
+                    measured = max(series, key=lambda item: len(item[1]))[1]["Measured"]
+                    figure = go.Figure(go.Box(y=measured, name="Measured", marker_color=C_OK, boxpoints=False))
+                    for model, pairs in series:
+                        figure.add_trace(go.Box(y=pairs["Forecast"], name=model, boxpoints=False))
+                    figure.update_layout(
+                        height=350, margin=dict(l=10, r=10, t=15, b=20), showlegend=False,
+                        yaxis_title=parameter, font=PLOT_FONT, template=PLOT_TEMPLATE,
+                        plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+                    )
+                    st.plotly_chart(figure, theme=None, use_container_width=True, key=f"cohort_plot_{parameter}")
 
 # ------------------------------------------------------------------
 # 15. PATIENT HISTORY
